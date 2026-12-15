@@ -1,0 +1,39 @@
+{
+  "name": "@nativia/passerelle-postgres",
+  "version": "0.2.0",
+  "description": "PostgreSQL storage for Passerelle: several servers share one database without charging or notifying twice.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nativia-co/passerelle.git",
+    "directory": "packages/postgres"
+  },
+  "dependencies": {
+    "@nativia/passerelle-core": "0.2.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

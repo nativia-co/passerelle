@@ -1,6 +1,6 @@
 import { css, html, LitElement, nothing } from 'lit';
 import { defineOnce } from '../internal/define.js';
-import { currencyLabel, formatPhone } from '../internal/format.js';
+import { formatPhone } from '../internal/format.js';
 import { COPY, lang } from '../internal/i18n.js';
 import { operatorInfo } from '../internal/operators.js';
 import { base } from '../internal/styles.js';
@@ -18,7 +18,7 @@ export interface CheckoutTransaction {
   /** E.164 numbers are grouped for reading; anything else (a masked number) is shown as given. */
   phone: string;
   reference: string | null;
-  status: 'pending' | 'succeeded' | 'failed' | 'expired';
+  status: 'pending' | 'unconfirmed' | 'succeeded' | 'failed' | 'expired';
   /** ISO date. When set, a countdown is shown while pending. */
   expires_at?: string;
 }
@@ -41,6 +41,7 @@ export class PasCheckout extends LitElement {
     lang: {},
     resendable: { type: Boolean },
     flat: { type: Boolean, reflect: true },
+    marks: {},
     now: { state: true },
   };
   declare transaction: CheckoutTransaction | null;
@@ -49,6 +50,8 @@ export class PasCheckout extends LitElement {
   declare resendable: boolean;
   /** No own background: for use inside a sheet or a page that already provides one. */
   declare flat: boolean;
+  /** `neutral`: Passerelle's marks instead of the operators' logos. */
+  declare marks: 'logos' | 'neutral';
   declare now: number;
   private ticker: ReturnType<typeof setInterval> | undefined;
 
@@ -58,6 +61,7 @@ export class PasCheckout extends LitElement {
     this.merchant = '';
     this.lang = 'fr';
     this.resendable = false;
+    this.marks = 'logos';
     this.flat = false;
     this.now = Date.now();
   }
@@ -118,7 +122,7 @@ export class PasCheckout extends LitElement {
     const left = pending ? this.remaining() : null;
     return html`<section class="sheet" aria-labelledby="amount" lang=${lang(this.lang)}>
       <div class="head">
-        <pas-operator operator=${tx.operator}></pas-operator>
+        <pas-operator operator=${tx.operator} marks=${this.marks}></pas-operator>
         ${this.merchant ? html`<span class="to">${t.paying}<b>${this.merchant}</b></span>` : nothing}
       </div>
       <div class="amount" id="amount">
@@ -139,7 +143,7 @@ export class PasCheckout extends LitElement {
       <dl>
         <dt>${t.from}</dt><dd class="mono">${formatPhone(tx.phone)}</dd>
         <dt>${t.reference}</dt><dd class="mono">${tx.reference ?? tx.id}</dd>
-        <dt>${t.via}</dt><dd>${operatorInfo(tx.operator).name} · ${currencyLabel(tx.currency)}</dd>
+        <dt>${t.via}</dt><dd>${operatorInfo(tx.operator).name}</dd>
       </dl>
       ${pending ? html`<span class="safety">${t.neverPin}</span>` : nothing}
       <span class="note"><slot name="note"></slot></span>

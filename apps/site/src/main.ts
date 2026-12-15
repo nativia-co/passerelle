@@ -142,17 +142,29 @@ for (const zz of document.querySelectorAll<HTMLElement>('[data-zz]')) {
   const layout = () => {
     const box = wrap.getBoundingClientRect();
     const mobile = matchMedia('(max-width: 987px)').matches;
-    pts = steps.map((li) => {
+    // On a phone the line runs down one edge per step, alternating, and loops across the gap
+    // between two steps, like the zigzag on a wide screen.
+    const edge = (i: number) => (i % 2 === 0 ? 8 : box.width - 8);
+    pts = steps.map((li, i) => {
       const r = li.querySelector('.vis')?.getBoundingClientRect() ?? li.getBoundingClientRect();
-      return [mobile ? 8 : r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top];
+      return [mobile ? edge(i) : r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top];
     });
     if (!pts.length) return;
     let d = `M${pts[0][0]},${pts[0][1] - 233} L${pts[0][0]},${pts[0][1]}`;
     for (let i = 1; i < pts.length; i++) {
       const [x0, y0] = pts[i - 1];
       const [x1, y1] = pts[i];
-      const my = (y0 + y1) / 2;
-      d += mobile ? ` L${x1},${y1}` : ` C${x0},${my} ${x1},${my} ${x1},${y1}`;
+      if (mobile) {
+        // Down the edge to the gap, across it in one curve (always going down), down to the stop.
+        const end = steps[i - 1].getBoundingClientRect().bottom - box.top;
+        const start = steps[i].getBoundingClientRect().top - box.top;
+        const my = (end + start) / 2;
+        const half = Math.max(21, (start - end) / 2 + 21);
+        d += ` L${x0},${my - half} C${x0},${my} ${x1},${my} ${x1},${my + half} L${x1},${y1}`;
+      } else {
+        const my = (y0 + y1) / 2;
+        d += ` C${x0},${my} ${x1},${my} ${x1},${y1}`;
+      }
     }
     track.setAttribute('d', d);
     drawn.setAttribute('d', d);
@@ -178,6 +190,7 @@ for (const zz of document.querySelectorAll<HTMLElement>('[data-zz]')) {
     if (n === reached) return;
     reached = n;
     for (const [i, li] of steps.entries()) li.classList.toggle('on', i <= n);
+    zz.querySelector('.route pas-status')?.setAttribute('status', n >= 3 ? outcome : 'pending');
     for (const [i, c] of [...stopsG.children].entries()) c.classList.toggle('on', i <= n);
     zz.dataset.phase = n < 2 ? 'idle' : n === 2 ? 'ring' : 'done';
     zz.dataset.outcome = n >= 3 ? outcome : '';

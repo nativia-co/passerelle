@@ -19,10 +19,20 @@ export const OPERATORS: readonly Operator[] = [
 ];
 
 
-/** Lifecycle of a transaction. `pending` is the only non final state. */
-export type TransactionStatus = 'pending' | 'succeeded' | 'failed' | 'expired';
+/**
+ * Lifecycle of a transaction (ADR 0014). `pending` and `unconfirmed` are open; the others are final.
+ *
+ * `unconfirmed`: the delay passed, or the operator's answer was lost, and the operator has not
+ * confirmed whether money moved. Do not deliver, do not cancel: follow-up or reconciliation
+ * moves it to a final status later.
+ */
+export type TransactionStatus = 'pending' | 'unconfirmed' | 'succeeded' | 'failed' | 'expired';
 
 export const FINAL_STATUSES: readonly TransactionStatus[] = ['succeeded', 'failed', 'expired'];
+export const OPEN_STATUSES: readonly TransactionStatus[] = ['pending', 'unconfirmed'];
+
+/** The account of a single merchant installation (ADR 0015). */
+export const DEFAULT_ACCOUNT = 'acct_default';
 
 /** Normalized reasons for a failure, whatever the operator said. */
 export type FailureCode =
@@ -41,6 +51,8 @@ export interface Transaction {
   /** Passerelle identifier, e.g. `pay_01J...` or `po_01J...`. */
   id: string;
   object: TransactionKind;
+  /** The merchant account that owns the transaction (ADR 0015). `acct_default` for a single merchant. */
+  account_id: string;
   /**
    * Amount in the currency's minor unit (ISO 4217). XAF and XOF have none: 500 means 500 FCFA.
    * KES has 2: 50000 means 500.00 KES. See `MINOR_UNITS`.
@@ -90,12 +102,15 @@ export interface CreateTransactionInput {
 }
 
 export type EventType =
+  | 'payment.unconfirmed'
   | 'payment.succeeded'
   | 'payment.failed'
   | 'payment.expired'
+  | 'payout.unconfirmed'
   | 'payout.succeeded'
   | 'payout.failed'
   | 'payout.expired'
+  | 'refund.unconfirmed'
   | 'refund.succeeded'
   | 'refund.failed'
   | 'refund.expired';
@@ -114,4 +129,23 @@ export interface PasserelleEvent {
   type: EventType;
   created_at: string;
   data: Transaction;
+}
+
+/** What moved a transaction from one status to the next. */
+export type TransitionSource = 'api' | 'operator' | 'timer' | 'recovery' | 'reconciliation' | 'manual';
+
+/**
+ * One immutable line of a transaction's history (ADR 0014). Written in the same atomic step as
+ * the status change, never updated or deleted. The transaction is a projection of its transitions.
+ */
+export interface Transition {
+  id: string;
+  object: 'transition';
+  transaction_id: string;
+  account_id: string;
+  from: TransactionStatus | null;
+  to: TransactionStatus;
+  source: TransitionSource;
+  failure_code: FailureCode | null;
+  created_at: string;
 }

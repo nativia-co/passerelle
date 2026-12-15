@@ -115,11 +115,12 @@ function figure() {
   const todays = state.txs.filter((t) => t.object === 'payment' && isToday(t.created_at));
   const collected = todays.filter((t) => t.status === 'succeeded' && (t.currency === 'XAF' || t.currency === 'XOF')).reduce((a, t) => a + t.amount, 0);
   const waiting = state.txs.filter((t) => t.status === 'pending').length;
+  const unconfirmed = state.txs.filter((t) => t.status === 'unconfirmed').length;
   const failed = todays.filter((t) => t.status === 'failed' || t.status === 'expired').length;
   return html`<section class="figure" aria-labelledby="collected">
     <pas-text id="collected" variant="caption" tone="muted">Collected today, in FCFA</pas-text>
     <pas-amount size="display-l" .value=${collected} currency="XAF"></pas-amount>
-    <p class="line"><b>${todays.length}</b> payments today. <b>${waiting}</b> waiting for a customer, <b>${failed}</b> failed or expired.</p>
+    <p class="line"><b>${todays.length}</b> payments today. <b>${waiting}</b> waiting for a customer, <b>${failed}</b> failed or expired.${unconfirmed ? html` <b>${unconfirmed}</b> unconfirmed: the operator has not said whether money moved.` : nothing}</p>
   </section>`;
 }
 
@@ -181,7 +182,7 @@ function detail() {
     ${tx
       ? html`<div class="detail">
           <pas-checkout flat .transaction=${tx}>
-            ${tx.status === 'pending'
+            ${tx.status === 'pending' || tx.status === 'unconfirmed'
               ? html`<div slot="actions" class="actions">
                   <pas-button @click=${() => resolve(tx.id, 'approve')}>Approve</pas-button>
                   <pas-button variant="secondary" @click=${() => resolve(tx.id, 'decline')}>Decline</pas-button>

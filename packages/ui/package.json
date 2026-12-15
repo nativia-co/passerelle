@@ -16,7 +16,8 @@
   },
   "files": [
     "dist",
-    "!dist/**/*.tsbuildinfo"
+    "!dist/**/*.tsbuildinfo",
+    "brand"
   ],
   "sideEffects": [
     "./dist/define.js",

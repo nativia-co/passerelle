@@ -228,3 +228,31 @@ describe('Refunds over HTTP', () => {
     assert.equal(tooMuch.status, 400);
   });
 });
+
+describe('accounts and history (ADR 0014, 0015)', () => {
+  it('lists the transitions of a payment and scopes every route to the key account', async () => {
+    const { handleApiRequest } = await import('./api.js');
+    const { engine: shared } = fastEngine();
+    const as = (account: string) => (method: string, url: string, body?: unknown) =>
+      handleApiRequest(
+        { engine: shared, apiKey: KEY, account },
+        { method, url, headers: { authorization: `Bearer ${KEY}` }, body: body === undefined ? undefined : JSON.stringify(body) },
+      );
+    const a = as('acct_a');
+    const b = as('acct_b');
+    const created = await a('POST', '/v1/payments', { amount: 500, currency: 'XAF', phone: '+237670000000' });
+    const tx = created.body as { id: string; account_id: string };
+    assert.equal(tx.account_id, 'acct_a');
+
+    const history = await a('GET', `/v1/payments/${tx.id}/transitions`);
+    assert.equal(history.status, 200);
+    const lines = (history.body as { data: { from: string | null; to: string; source: string }[] }).data;
+    assert.deepEqual(lines[0], { ...lines[0], from: null, to: 'pending', source: 'api' });
+
+    assert.equal((await b('GET', `/v1/payments/${tx.id}`)).status, 404);
+    assert.equal((await b('GET', `/v1/payments/${tx.id}/transitions`)).status, 404);
+    assert.equal((await b('POST', `/v1/payments/${tx.id}/refresh`)).status, 404);
+    assert.deepEqual((await b('GET', '/v1/payments')).body, { object: 'list', data: [] });
+    shared.close();
+  });
+});

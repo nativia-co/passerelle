@@ -31,7 +31,10 @@ flowchart TB
 Rules the engine guarantees, whatever the adapters:
 
 - **One debit per Idempotency-Key.** The key is reserved in the store before the operator is called (`reserveIdempotency`), then linked to the transaction. Concurrent duplicates get `409`, later ones get the first transaction back.
-- **One final event per transaction.** Every status change goes through `Store.saveIfStatus(tx, 'pending')`, a compare and set. A poll, a manual refresh and the expiry timer can race; only the winner emits.
+- **Never guess an outcome.** At its delay, a pending transaction gets a last status check. If the operator has not confirmed a final status, it becomes `unconfirmed` (one event), keeps being checked during the reconciliation window, and only the operator decides the final status ([ADR 0014](docs/adr/0014-state-machine-v2.md)).
+- **A history that cannot be rewritten.** Every status change appends a `Transition` in the same atomic step as the compare and set. SQLite triggers refuse updates and deletes on that table.
+- **An account on every record.** Transactions, transitions and idempotency keys carry `account_id`; lists and keys are scoped by account ([ADR 0015](docs/adr/0015-account-everywhere.md)). The server maps its API key to one account, `acct_default` by default.
+- **One final event per transaction.** Every status change goes through `Store.saveIfStatus(tx, expected, transition)`, a compare and set on the current status. A poll, a manual refresh and the timer can race; only the winner writes its transition and emits.
 - **No unsafe retry.** A failed initiation is retried only if the connector declares `idempotentInitiate` (the operator deduplicates on our reference).
 - **Resumable.** `engine.resume()` restarts the follow-up of every pending transaction after a restart, for persistent stores.
 - **Exact money.** Amounts are integers in the ISO 4217 minor unit; conversions use `toMajorString` and `toWholeMajor`, never floating point.
@@ -69,7 +72,7 @@ Components are polymorphic where it helps (`pas-button` renders a link when give
 | To add | Do |
 | --- | --- |
 | An operator | A class implementing `Connector` in `packages/connectors`. See [docs/writing-a-connector.md](docs/writing-a-connector.md) |
-| A database | A class implementing `Store`, with atomic `saveIfStatus` and `reserveIdempotency`. Add it to the contract suite in `core/src/adapters/store.test.ts` |
+| A database | A class implementing `Store`, with atomic `saveIfStatus` (status and transition together) and `reserveIdempotency`, scoped by account. Add it to the contract suite in `core/src/adapters/store.test.ts` |
 | A destination for events (queue, audit log) | A class implementing `EventPublisher`, passed in `publishers` |
 | An endpoint | An `HttpRoute`, passed to the server in `routes` |
 | A component | A file in `packages/ui/src/components`, using semantic tokens only, with an entry in the gallery |

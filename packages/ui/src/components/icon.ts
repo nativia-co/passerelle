@@ -28,7 +28,8 @@ export class PasIcon extends LitElement {
   static override styles = [
     base,
     css`
-      :host { display: inline-flex; width: 1.25em; height: 1.25em; flex: none; }
+      /* An icon takes the colour of the text around it (base sets the text colour on every host). */
+      :host { display: inline-flex; width: 1.25em; height: 1.25em; flex: none; color: inherit; }
       svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
     `,
   ];

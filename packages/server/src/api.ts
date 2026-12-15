@@ -1,5 +1,5 @@
 import type { Engine, HttpRoute, Transaction } from '@nativia/passerelle-core';
-import { ApiError } from '@nativia/passerelle-core';
+import { ApiError, DEFAULT_ACCOUNT } from '@nativia/passerelle-core';
 import type { CreateRefundInput, CreateTransactionInput, TransactionKind } from '@nativia/passerelle-core';
 
 /**
@@ -10,6 +10,8 @@ export interface ApiOptions {
   engine: Engine;
   /** Secret API key expected in `Authorization: Bearer <key>`. */
   apiKey: string;
+  /** The account this key belongs to (ADR 0015). Every request is scoped to it. Default `acct_default`. */
+  account?: string;
   /** Extra endpoints contributed by other packages, e.g. the simulator controls in dev. */
   routes?: HttpRoute[];
 }
@@ -50,6 +52,7 @@ async function route(o: ApiOptions, req: ApiRequest, out: Record<string, string>
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = req.method.toUpperCase();
   const json = () => parseJson(req.body ?? '');
+  const account = o.account ?? DEFAULT_ACCOUNT;
 
   if (path === '/health') return { status: 200, body: { status: 'ok' } };
   if (!path.startsWith('/v1/')) throw new ApiError(404, 'not_found', `No route for ${method} ${path}`);
@@ -87,6 +90,7 @@ async function route(o: ApiOptions, req: ApiRequest, out: Record<string, string>
   }
 
   const key = req.headers['idempotency-key'];
+  const options = key === undefined ? { account } : { account, idempotencyKey: key };
   const created = (r: { transaction: Transaction; replayed: boolean }) => {
     if (r.replayed) out['idempotent-replayed'] = 'true';
     return { status: r.replayed ? 200 : 201, body: r.transaction };
@@ -95,11 +99,11 @@ async function route(o: ApiOptions, req: ApiRequest, out: Record<string, string>
   if (resource === 'payments' && id && action === 'refunds') {
     if (method === 'POST') {
       const input = json() as CreateRefundInput;
-      return created(await o.engine.refund(id, input ?? {}, key === undefined ? {} : { idempotencyKey: key }));
+      return created(await o.engine.refund(id, input ?? {}, options));
     }
     if (method === 'GET') {
-      await expectKind(o, id, 'payment');
-      return { status: 200, body: { object: 'list', data: await o.engine.listRefunds(id) } };
+      await expectKind(o, account, id, 'payment');
+      return { status: 200, body: { object: 'list', data: await o.engine.listRefunds(id, account) } };
     }
   }
 
@@ -107,16 +111,20 @@ async function route(o: ApiOptions, req: ApiRequest, out: Record<string, string>
     const kind: TransactionKind = resource === 'payments' ? 'payment' : resource === 'payouts' ? 'payout' : 'refund';
     if (method === 'POST' && !id && kind !== 'refund') {
       const input = json() as CreateTransactionInput;
-      return created(await o.engine.execute(kind, input, key === undefined ? {} : { idempotencyKey: key }));
+      return created(await o.engine.execute(kind, input, options));
     }
     if (method === 'GET' && !id) {
       const limit = Number(url.searchParams.get('limit') ?? 20);
-      return { status: 200, body: { object: 'list', data: await o.engine.list(kind, Number.isFinite(limit) ? limit : 20) } };
+      return { status: 200, body: { object: 'list', data: await o.engine.list(kind, Number.isFinite(limit) ? limit : 20, account) } };
     }
-    if (method === 'GET' && id && !action) return { status: 200, body: await expectKind(o, id, kind) };
+    if (method === 'GET' && id && !action) return { status: 200, body: await expectKind(o, account, id, kind) };
+    if (method === 'GET' && id && action === 'transitions') {
+      await expectKind(o, account, id, kind);
+      return { status: 200, body: { object: 'list', data: await o.engine.listTransitions(id, account) } };
+    }
     if (method === 'POST' && id && action === 'refresh') {
-      await expectKind(o, id, kind);
-      return { status: 200, body: await o.engine.refresh(id) };
+      await expectKind(o, account, id, kind);
+      return { status: 200, body: await o.engine.refresh(id, account) };
     }
   }
 
@@ -160,8 +168,8 @@ function match(pattern: string, path: string): Record<string, string> | null {
   return params;
 }
 
-async function expectKind(o: ApiOptions, id: string, kind: TransactionKind) {
-  const tx = await o.engine.get(id);
+async function expectKind(o: ApiOptions, account: string, id: string, kind: TransactionKind) {
+  const tx = await o.engine.get(id, account);
   if (tx.object !== kind) throw new ApiError(404, 'not_found', `No ${kind} with id ${id}`);
   return tx;
 }

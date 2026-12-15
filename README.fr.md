@@ -220,7 +220,9 @@ Commentez l'issue pour la prendre, afin que deux personnes ne fassent pas le mê
 
 ### Contributeurs
 
-Merci à toutes les personnes qui testent, relisent ou écrivent du code pour Passerelle. La liste complète est sur la [page des contributeurs](https://github.com/nativia-co/passerelle/graphs/contributors). Dès que votre contribution est fusionnée, nous ajoutons votre nom ici. Un compte rendu de sandbox repris dans la documentation compte aussi.
+Merci à toutes les personnes qui testent, relisent ou écrivent du code pour Passerelle. Votre avatar apparaît ici dès que votre contribution est fusionnée.
+
+<a href="https://github.com/nativia-co/passerelle/graphs/contributors"><img src="https://contrib.rocks/image?repo=nativia-co/passerelle" alt="Contributeurs de Passerelle"></a>
 
 ## Licence
 

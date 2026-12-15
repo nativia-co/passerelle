@@ -21,7 +21,7 @@ async function load() {
   if (!res.ok) error = body?.error?.message ?? `HTTP ${res.status}`;
   else tx = body;
   draw();
-  return tx?.status === 'pending' || !tx;
+  return tx?.status === 'pending' || tx?.status === 'unconfirmed' || !tx;
 }
 
 async function decide(verb: 'approve' | 'decline') {

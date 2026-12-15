@@ -9,12 +9,16 @@ import type { Store } from '../ports/store.js';
 import {
   type CreateRefundInput,
   type CreateTransactionInput,
+  DEFAULT_ACCOUNT,
   FINAL_STATUSES,
   OPERATORS,
   type Operator,
   type PasserelleEvent,
   type Transaction,
   type TransactionKind,
+  type TransactionStatus,
+  type Transition,
+  type TransitionSource,
 } from '../domain/transaction.js';
 import type { EventPublisher } from '../ports/event-publisher.js';
 
@@ -27,8 +31,17 @@ export interface EngineOptions {
   /** First status check after this delay, then grows by 1.5x up to `maxPollIntervalMs`. */
   pollIntervalMs?: number;
   maxPollIntervalMs?: number;
-  /** A transaction still pending after this delay is marked `expired`. Default: 5 minutes. */
+  /**
+   * After this delay, the operator is asked one last time. If it confirms a final status, that is
+   * the outcome; otherwise the transaction becomes `unconfirmed` (ADR 0014). Default: 5 minutes.
+   */
   expireAfterMs?: number;
+  /**
+   * How long an `unconfirmed` transaction keeps being checked with the operator, after its
+   * delay. Past it, the transaction stays `unconfirmed` until a manual refresh or reconciliation.
+   * Default: 24 hours.
+   */
+  reconcileWindowMs?: number;
   /**
    * Retries when the operator is temporarily unavailable at creation. Default: 3.
    * Only for connectors that declare `idempotentInitiate`: retrying the others could charge twice.
@@ -47,6 +60,8 @@ export type EventListener = (event: PasserelleEvent) => void;
 export interface CreateOptions {
   /** Same key and same request: the first transaction is returned, the operator is not called again. */
   idempotencyKey?: string;
+  /** The merchant account making the request (ADR 0015). Default: `acct_default`. */
+  account?: string;
 }
 
 export interface CreateResult {
@@ -98,9 +113,10 @@ export class Engine {
    */
   async execute(kind: TransactionKind, input: CreateTransactionInput, options: CreateOptions = {}): Promise<CreateResult> {
     const key = options.idempotencyKey;
+    const account = options.account ?? DEFAULT_ACCOUNT;
     if (kind === 'refund') throw new ApiError(400, 'invalid_request', 'Create refunds with refund(paymentId), not execute()');
-    if (key === undefined) return { transaction: await this.initiate(kind, input), replayed: false };
-    return this.once(key, `${kind}:${JSON.stringify(input)}`, () => this.initiate(kind, input));
+    if (key === undefined) return { transaction: await this.initiate(account, kind, input), replayed: false };
+    return this.once(account, key, `${kind}:${JSON.stringify(input)}`, () => this.initiate(account, kind, input));
   }
 
   /**
@@ -110,49 +126,59 @@ export class Engine {
    */
   async refund(paymentId: string, input: CreateRefundInput = {}, options: CreateOptions = {}): Promise<CreateResult> {
     const key = options.idempotencyKey;
-    if (key === undefined) return { transaction: await this.initiateRefund(paymentId, input), replayed: false };
-    return this.once(key, `refund:${paymentId}:${JSON.stringify(input)}`, () => this.initiateRefund(paymentId, input));
+    const account = options.account ?? DEFAULT_ACCOUNT;
+    if (key === undefined) return { transaction: await this.initiateRefund(account, paymentId, input), replayed: false };
+    return this.once(account, key, `refund:${paymentId}:${JSON.stringify(input)}`, () => this.initiateRefund(account, paymentId, input));
   }
 
-  listRefunds(paymentId: string): Promise<Transaction[]> {
+  /** Refunds of a payment, newest first. With `account`, the payment must belong to it. */
+  async listRefunds(paymentId: string, account?: string): Promise<Transaction[]> {
+    await this.get(paymentId, account);
     return this.store.listRefunds(paymentId);
   }
 
+  /** The history of a transaction, oldest first (ADR 0014). With `account`, it must belong to it. */
+  async listTransitions(id: string, account?: string): Promise<Transition[]> {
+    await this.get(id, account);
+    return this.store.listTransitions(id);
+  }
+
   /** Runs `create` at most once per Idempotency-Key, and replays its result afterwards. */
-  private async once(key: string, request: string, create: () => Promise<Transaction>): Promise<CreateResult> {
+  private async once(account: string, key: string, request: string, create: () => Promise<Transaction>): Promise<CreateResult> {
     if (key.length === 0 || key.length > 255) throw new ApiError(400, 'invalid_request', 'Idempotency-Key must be 1 to 255 characters');
     const fingerprint = createHash('sha256').update(request).digest('hex');
-    if (!(await this.store.reserveIdempotency(key, fingerprint))) {
-      const existing = await this.store.getIdempotency(key);
+    if (!(await this.store.reserveIdempotency(account, key, fingerprint))) {
+      const existing = await this.store.getIdempotency(account, key);
       if (existing && existing.fingerprint !== fingerprint)
         throw new ApiError(409, 'idempotency_conflict', 'This Idempotency-Key was already used with a different request');
       if (!existing?.transactionId)
         throw new ApiError(409, 'idempotency_conflict', 'A request with this Idempotency-Key is still in progress. Retry in a moment.');
-      return { transaction: await this.get(existing.transactionId), replayed: true };
+      return { transaction: await this.get(existing.transactionId, account), replayed: true };
     }
     try {
       const transaction = await create();
-      await this.store.completeIdempotency(key, { fingerprint, transactionId: transaction.id });
+      await this.store.completeIdempotency(account, key, { fingerprint, transactionId: transaction.id });
       return { transaction, replayed: false };
     } catch (err) {
-      await this.store.releaseIdempotency(key);
+      await this.store.releaseIdempotency(account, key);
       throw err;
     }
   }
 
-  /** Resumes polling of pending transactions, e.g. after a restart with a persistent store. */
+  /** Resumes the follow-up of open transactions, e.g. after a restart with a persistent store. */
   async resume(): Promise<number> {
-    const pending = await this.store.listPending();
-    for (const tx of pending) this.schedulePoll(tx);
-    return pending.length;
+    const open = await this.store.listOpen();
+    for (const tx of open) this.schedulePoll(tx);
+    return open.length;
   }
 
-  private async initiate(kind: TransactionKind, input: CreateTransactionInput): Promise<Transaction> {
+  private async initiate(account: string, kind: TransactionKind, input: CreateTransactionInput): Promise<Transaction> {
     const { connector, phone } = this.validate(kind, input);
     const now = new Date();
     const tx: Transaction = {
       id: newId(kind === 'payment' ? 'pay' : 'po'),
       object: kind,
+      account_id: account,
       amount: input.amount,
       currency: input.currency,
       operator: connector.operator,
@@ -178,16 +204,15 @@ export class Engine {
       tx.operator_reference = result.operatorReference;
       if (result.redirectUrl) tx.next_action = { type: 'redirect', url: result.redirectUrl };
     }
-    await this.store.save(tx);
+    await this.store.save(tx, transition(tx, null, 'api'));
     this.log.info(`${kind} ${tx.id} created: ${tx.amount} ${tx.currency} via ${connector.name}`);
-    if (result) await this.apply(tx, result);
-    else this.schedulePoll(tx);
-    return (await this.store.get(tx.id))!;
+    if (result) await this.apply(tx, result, 'operator');
+    return this.follow(tx.id);
   }
 
-  private async initiateRefund(paymentId: string, input: CreateRefundInput): Promise<Transaction> {
+  private async initiateRefund(account: string, paymentId: string, input: CreateRefundInput): Promise<Transaction> {
     if (!input || typeof input !== 'object') throw new ApiError(400, 'invalid_request', 'Body must be a JSON object');
-    const payment = await this.get(paymentId);
+    const payment = await this.get(paymentId, account);
     if (payment.object !== 'payment') throw new ApiError(404, 'not_found', `No payment with id ${paymentId}`);
     if (payment.status !== 'succeeded')
       throw new ApiError(400, 'invalid_request', `Only a succeeded payment can be refunded; this one is ${payment.status}`);
@@ -209,6 +234,7 @@ export class Engine {
     const tx: Transaction = {
       id: newId('re'),
       object: 'refund',
+      account_id: payment.account_id,
       amount,
       currency: payment.currency,
       operator: payment.operator,
@@ -236,36 +262,32 @@ export class Engine {
       throw err;
     }
     if (result) tx.operator_reference = result.operatorReference;
-    await this.store.save(tx);
+    await this.store.save(tx, transition(tx, null, 'api'));
     this.log.info(`refund ${tx.id} of ${payment.id} created: ${tx.amount} ${tx.currency} via ${connector.name}`);
-    if (result) await this.apply(tx, result);
-    else this.schedulePoll(tx);
-    return (await this.store.get(tx.id))!;
+    if (result) await this.apply(tx, result, 'operator');
+    return this.follow(tx.id);
   }
 
-  async get(id: string): Promise<Transaction> {
+  /** Reads a transaction. With `account`, one that belongs to another account is not found. */
+  async get(id: string, account?: string): Promise<Transaction> {
     const tx = await this.store.get(id);
-    if (!tx) throw new ApiError(404, 'not_found', `No transaction with id ${id}`);
+    if (!tx || (account !== undefined && tx.account_id !== account)) throw new ApiError(404, 'not_found', `No transaction with id ${id}`);
     return tx;
   }
 
-  list(kind: TransactionKind, limit = 20): Promise<Transaction[]> {
-    return this.store.list(kind, Math.min(Math.max(limit, 1), 100));
+  list(kind: TransactionKind, limit = 20, account: string = DEFAULT_ACCOUNT): Promise<Transaction[]> {
+    return this.store.list(account, kind, Math.min(Math.max(limit, 1), 100));
   }
 
-  /** Asks the operator for the latest status right now. */
-  async refresh(id: string): Promise<Transaction> {
-    const tx = await this.get(id);
+  /**
+   * Asks the operator for the latest status right now. Works on `unconfirmed` transactions too,
+   * including after the reconciliation window, which is how a person settles one by hand.
+   */
+  async refresh(id: string, account?: string): Promise<Transaction> {
+    const tx = await this.get(id, account);
     if (FINAL_STATUSES.includes(tx.status)) return tx;
-    const connector = this.connectors.get(tx.operator);
-    if (!connector) return tx;
-    try {
-      if (tx.operator_reference) await this.apply(tx, await connector.getStatus(toRequest(tx), tx.operator_reference));
-      else await this.recover(tx, connector);
-    } catch (err) {
-      this.log.warn(`status check failed for ${tx.id}: ${err instanceof Error ? err.message : err}`);
-    }
-    return this.get(id);
+    await this.check(tx, 'manual');
+    return this.follow(id);
   }
 
   close() {
@@ -297,10 +319,36 @@ export class Engine {
     return { connector, phone };
   }
 
+  /** One status check with the operator. Errors are logged: the next check will try again. */
+  private async check(tx: Transaction, source: TransitionSource) {
+    const connector = this.connectors.get(tx.operator);
+    if (!connector) return;
+    try {
+      if (tx.operator_reference) await this.apply(tx, await connector.getStatus(toRequest(tx), tx.operator_reference), source);
+      else await this.recover(tx, connector);
+    } catch (err) {
+      this.log.warn(`status check failed for ${tx.id}: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  /** Returns the transaction as stored, and makes sure an open one is being followed. */
+  private async follow(id: string): Promise<Transaction> {
+    const tx = (await this.store.get(id))!;
+    if (!FINAL_STATUSES.includes(tx.status) && !this.timers.has(id) && Date.now() < this.followUntil(tx)) this.schedulePoll(tx);
+    return tx;
+  }
+
+  /** Past this time, an open transaction is no longer checked automatically. */
+  private followUntil(tx: Transaction) {
+    return Date.parse(tx.expires_at) + (this.options.reconcileWindowMs ?? 86_400_000);
+  }
+
   /**
    * `initiate` got no answer, so we do not know whether the operator has the transaction.
-   * Asks it by our own id: found, the transaction goes on normally; still unknown after a grace
-   * period, it fails with `operator_unavailable`. Never reports a failure the operator may contradict.
+   * If the connector can, asks it by our own id: found, the transaction goes on normally; still
+   * unknown after a grace period, it fails with `operator_unavailable`. A connector that cannot
+   * look a request up leaves the transaction open: at its delay it becomes `unconfirmed`.
+   * Never reports a failure the operator may contradict.
    */
   private async recover(tx: Transaction, connector: Connector) {
     if (!connector.findByRequestId) return;
@@ -312,18 +360,22 @@ export class Engine {
         next_action: found.redirectUrl ? { type: 'redirect', url: found.redirectUrl } : tx.next_action,
         updated_at: new Date().toISOString(),
       };
-      if (!(await this.store.saveIfStatus(known, 'pending'))) return;
+      if (!(await this.store.saveIfStatus(known, tx.status))) return;
       this.log.info(`${tx.object} ${tx.id} found at ${connector.name} after a lost answer`);
-      await this.apply(known, found);
+      await this.apply(known, found, 'recovery');
       return;
     }
     if (Date.now() - Date.parse(tx.created_at) < (this.options.unknownOutcomeGraceMs ?? 30_000)) return;
-    await this.apply(tx, {
-      operatorReference: '',
-      status: 'failed',
-      failureCode: 'operator_unavailable',
-      failureMessage: 'The operator never received the request',
-    });
+    await this.apply(
+      tx,
+      {
+        operatorReference: '',
+        status: 'failed',
+        failureCode: 'operator_unavailable',
+        failureMessage: 'The operator never received the request',
+      },
+      'recovery',
+    );
   }
 
   /** Calls `initiate`, retrying when that is safe. `null` means the answer was lost (see recover). */
@@ -337,8 +389,9 @@ export class Engine {
         const retryable = err instanceof ConnectorError && err.retryable;
         if (!retryable || attempt >= retries) {
           const message = err instanceof Error ? err.message : String(err);
-          if (err instanceof ConnectorError && err.maybeReceived && connector.findByRequestId) {
-            this.log.warn(`${connector.name}: no answer (${message}), asking the operator whether it got the request`);
+          if (err instanceof ConnectorError && err.maybeReceived) {
+            // The operator may have the request: failing now could hide a debit (ADR 0014).
+            this.log.warn(`${connector.name}: no answer (${message}), the outcome will be confirmed with the operator`);
             return null;
           }
           throw new ApiError(502, 'operator_error', `${connector.name}: ${message}`);
@@ -351,15 +404,12 @@ export class Engine {
   }
 
   /**
-   * Moves a transaction to the status the operator reported. The store's compare and set
-   * guarantees one final event per transaction, even if a poll, a refresh and the expiry
-   * timer race each other, or several processes share the store.
+   * Moves a transaction to the final status the operator reported. The store's compare and set
+   * guarantees one final event per transaction, even if a poll, a refresh and the timer race
+   * each other, or several processes share the store. The transition is written in the same step.
    */
-  private async apply(tx: Transaction, result: ConnectorResult) {
-    if (result.status === 'pending' || tx.status !== 'pending') {
-      if (tx.status === 'pending') this.schedulePoll(tx);
-      return;
-    }
+  private async apply(tx: Transaction, result: ConnectorResult, source: TransitionSource) {
+    if (FINAL_STATUSES.includes(tx.status) || !FINAL_STATUSES.includes(result.status)) return;
     const next: Transaction = {
       ...tx,
       status: result.status,
@@ -368,44 +418,67 @@ export class Engine {
       next_action: null,
       updated_at: new Date().toISOString(),
     };
-    if (!(await this.store.saveIfStatus(next, 'pending'))) return;
+    if (!(await this.store.saveIfStatus(next, tx.status, transition(next, tx.status, source)))) return;
     this.clearPoll(tx.id);
     // A refund that did not go through gives its amount back to the payment.
     if (next.object === 'refund' && next.payment_id && next.status !== 'succeeded')
       await this.store.adjustRefunded(next.payment_id, -next.amount);
-    this.log.info(`${next.object} ${next.id} ${next.status}${next.failure_code ? ` (${next.failure_code})` : ''}`);
+    this.log.info(`${next.object} ${next.id} ${tx.status} -> ${next.status}${next.failure_code ? ` (${next.failure_code})` : ''}`);
     this.emit(next);
   }
 
+  /**
+   * The delay passed and the operator has not confirmed a final status: the money may or may not
+   * have moved. Says so (`unconfirmed`, one event) instead of guessing `expired` (ADR 0014).
+   */
+  private async markUnconfirmed(tx: Transaction) {
+    const next: Transaction = {
+      ...tx,
+      status: 'unconfirmed',
+      failure_code: null,
+      failure_message: 'The operator has not confirmed the outcome yet',
+      next_action: null,
+      updated_at: new Date().toISOString(),
+    };
+    if (!(await this.store.saveIfStatus(next, 'pending', transition(next, 'pending', 'timer')))) return;
+    this.log.warn(`${next.object} ${next.id} unconfirmed: the operator has not confirmed the outcome`);
+    this.emit(next);
+  }
+
+  /**
+   * Follows an open transaction: checks with the operator, slower and slower. At the delay, a
+   * `pending` one gets a last check and becomes `unconfirmed` if still open. An `unconfirmed`
+   * one keeps being checked until the reconciliation window closes.
+   */
   private schedulePoll(tx: Transaction, interval = this.options.pollIntervalMs ?? 1_000) {
     if (this.timers.has(tx.id)) return;
     const expireAt = Date.parse(tx.expires_at);
+    const maxInterval = this.options.maxPollIntervalMs ?? 30_000;
     const run = async () => {
       this.timers.delete(tx.id);
       const current = await this.store.get(tx.id);
-      if (!current || current.status !== 'pending') return;
-      if (Date.now() >= expireAt) {
-        await this.apply(current, {
-          operatorReference: current.operator_reference ?? '',
-          status: 'expired',
-          failureCode: 'timeout',
-          failureMessage: 'The customer did not confirm in time',
-        });
+      if (!current || FINAL_STATUSES.includes(current.status)) return;
+      await this.check(current, current.status === 'pending' && Date.now() >= expireAt ? 'timer' : 'operator');
+      let after = await this.store.get(tx.id);
+      if (!after || FINAL_STATUSES.includes(after.status) || this.timers.has(tx.id)) return;
+      if (after.status === 'pending' && Date.now() >= expireAt) {
+        await this.markUnconfirmed(after);
+        after = await this.store.get(tx.id);
+        if (!after || FINAL_STATUSES.includes(after.status)) return;
+      }
+      if (Date.now() >= this.followUntil(after)) {
+        this.log.warn(`${after.object} ${after.id} is still ${after.status}: reconcile it with the operator, then refresh it`);
         return;
       }
-      await this.refresh(tx.id);
-      const after = await this.store.get(tx.id);
-      if (after?.status === 'pending' && !this.timers.has(tx.id)) {
-        const next = Math.min(interval * 1.5, this.options.maxPollIntervalMs ?? 30_000);
-        this.schedulePollIn(after, next, run);
-      }
+      interval = Math.min(interval * 1.5, maxInterval);
+      this.schedulePollIn(after, after.status === 'unconfirmed' ? maxInterval : interval, run);
     };
-    this.schedulePollIn(tx, interval, run);
+    this.schedulePollIn(tx, tx.status === 'unconfirmed' ? maxInterval : interval, run);
   }
 
   private schedulePollIn(tx: Transaction, delay: number, run: () => Promise<void>) {
-    const expireAt = Date.parse(tx.expires_at);
-    const wait = Math.max(0, Math.min(delay, expireAt - Date.now()));
+    // A pending transaction is checked right at its delay, so it never stays pending past it.
+    const wait = tx.status === 'pending' ? Math.max(0, Math.min(delay, Date.parse(tx.expires_at) - Date.now())) : delay;
     const timer = setTimeout(() => void run().catch((e) => this.log.error(String(e))), wait);
     timer.unref?.(); // absent in browsers (the website playground runs the engine)
     this.timers.set(tx.id, timer);
@@ -428,6 +501,20 @@ export class Engine {
     for (const l of this.listeners) l(event);
     for (const p of this.options.publishers ?? []) p.publish(event);
   }
+}
+
+function transition(tx: Transaction, from: TransactionStatus | null, source: TransitionSource): Transition {
+  return {
+    id: newId('tr'),
+    object: 'transition',
+    transaction_id: tx.id,
+    account_id: tx.account_id,
+    from,
+    to: tx.status,
+    source,
+    failure_code: tx.failure_code,
+    created_at: tx.updated_at,
+  };
 }
 
 function toRequest(tx: Transaction): ConnectorRequest {

@@ -127,6 +127,7 @@
         <div class="col"><pas-text id="c-crossing" variant="title" as="h2">The two banks</pas-text><pas-text variant="body" tone="muted" as="p">The symbol, on a golden rectangle: two quarter discs of radius 1/φ and 1/φ² that touch at one point, the moment of the payment. As a status, the merchant's bank breathes while the customer decides; paid turns both green as it rises into place, the one 890ms motion of the system; failed parts them in red; expired fades them.</pas-text></div>
         <div class="states">
           <figure><pas-crossing state="pending"></pas-crossing><figcaption>pending</figcaption></figure>
+          <figure><pas-crossing state="unconfirmed"></pas-crossing><figcaption>unconfirmed</figcaption></figure>
           <figure><pas-crossing state="succeeded"></pas-crossing><figcaption>succeeded</figcaption></figure>
           <figure><pas-crossing state="failed"></pas-crossing><figcaption>failed</figcaption></figure>
           <figure><pas-crossing state="expired"></pas-crossing><figcaption>expired</figcaption></figure>
@@ -144,7 +145,7 @@
       <section class="specimen" aria-labelledby="c-status">
         <div class="col"><pas-text id="c-status" variant="title" as="h2">Status, amount, operator</pas-text><pas-text variant="body" tone="muted" as="p">Status never relies on color alone: icon, word and color together.</pas-text></div>
         <div class="col">
-          <div class="row"><pas-status status="pending"></pas-status><pas-status status="succeeded"></pas-status><pas-status status="failed"></pas-status><pas-status status="expired"></pas-status></div>
+          <div class="row"><pas-status status="pending"></pas-status><pas-status status="unconfirmed"></pas-status><pas-status status="succeeded"></pas-status><pas-status status="failed"></pas-status><pas-status status="expired"></pas-status></div>
           <div class="row"><pas-amount value="1500000" currency="XAF" size="display-s"></pas-amount><pas-amount value="2500" currency="KES" size="title"></pas-amount><pas-amount value="7500" currency="XOF"></pas-amount></div>
           <div class="row"><pas-operator operator="mtn_momo"></pas-operator><pas-operator operator="orange_money"></pas-operator><pas-operator operator="wave"></pas-operator><pas-operator operator="mpesa"></pas-operator><pas-operator operator="airtel_money"></pas-operator><pas-operator operator="moov_money"></pas-operator></div>
         </div>

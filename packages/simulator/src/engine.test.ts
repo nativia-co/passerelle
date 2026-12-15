@@ -3,7 +3,8 @@ import { afterEach, describe, it } from 'node:test';
 import type { Engine, PasserelleEvent } from '@nativia/passerelle-core';
 import type { ApiError } from '@nativia/passerelle-core';
 import { ScenarioWebhookPublisher } from './duplicate-publisher.js';
-import { fastEngine, final } from './testing.js';
+import type { SimulatedNetwork } from './simulator.js';
+import { fastEngine, final, waitForEvent } from './testing.js';
 
 let engine: Engine;
 afterEach(() => engine?.close());
@@ -157,11 +158,63 @@ describe('engine with the simulator', () => {
     assert.equal((await engine.refresh(tx.id)).status, 'succeeded');
   });
 
-  it('expires transactions that stay pending too long', async () => {
-    ({ engine } = fastEngine({ expireAfterMs: 50 }));
-    const done = await final(engine, await pay('+237670000009'));
+  it('never guesses "expired": an unanswered payment becomes unconfirmed, then follows the operator (ADR 0014)', async () => {
+    let network: SimulatedNetwork;
+    ({ engine, network } = fastEngine({ expireAfterMs: 50 }));
+    const tx = await pay('+237670000009');
+    const unconfirmed = await waitForEvent(engine, tx.id);
+    assert.equal(unconfirmed.type, 'payment.unconfirmed');
+    assert.equal(unconfirmed.data.status, 'unconfirmed');
+    assert.equal(unconfirmed.data.failure_code, null);
+
+    // The customer approves late on their phone: the money moved, Passerelle says so.
+    const settled = final(engine, tx);
+    network.resolve(unconfirmed.data.operator_reference!, 'succeeded');
+    assert.equal((await settled).status, 'succeeded');
+    assert.deepEqual(
+      (await engine.listTransitions(tx.id)).map((t) => `${t.from ?? 'new'}>${t.to} (${t.source})`),
+      ['new>pending (api)', 'pending>unconfirmed (timer)', 'unconfirmed>succeeded (operator)'],
+    );
+  });
+
+  it('expires when the operator itself confirms the timeout', async () => {
+    ({ engine } = fastEngine());
+    const done = await final(engine, await pay('+237670000003'));
     assert.equal(done.status, 'expired');
     assert.equal(done.failure_code, 'timeout');
+    assert.deepEqual(
+      (await engine.listTransitions(done.id)).map((t) => t.to),
+      ['pending', 'expired'],
+    );
+  });
+
+  it('stops checking an unconfirmed transaction after the reconciliation window, and a refresh settles it', async () => {
+    let network: SimulatedNetwork;
+    ({ engine, network } = fastEngine({ expireAfterMs: 20, reconcileWindowMs: 30 }));
+    const tx = await pay('+237670000009');
+    const unconfirmed = (await waitForEvent(engine, tx.id)).data;
+    await new Promise((r) => setTimeout(r, 120));
+    network.resolve(unconfirmed.operator_reference!, 'failed');
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal((await engine.get(tx.id)).status, 'unconfirmed', 'no automatic check after the window');
+    const refreshed = await engine.refresh(tx.id);
+    assert.equal(refreshed.status, 'failed');
+    assert.equal((await engine.listTransitions(tx.id)).at(-1)!.source, 'manual');
+  });
+
+  it('keeps accounts apart (ADR 0015)', async () => {
+    ({ engine } = fastEngine());
+    const mine = await engine.execute('payment', { amount: 500, currency: 'XAF', phone: '+237670000000' }, { idempotencyKey: 'order-1' });
+    const theirs = await engine.execute(
+      'payment',
+      { amount: 500, currency: 'XAF', phone: '+237670000000' },
+      { idempotencyKey: 'order-1', account: 'acct_other' },
+    );
+    assert.equal(mine.transaction.account_id, 'acct_default');
+    assert.equal(theirs.transaction.account_id, 'acct_other');
+    assert.equal(theirs.replayed, false, 'the same key in another account is another request');
+    await assert.rejects(engine.get(theirs.transaction.id, 'acct_default'), /No transaction/);
+    assert.deepEqual((await engine.list('payment', 10, 'acct_other')).map((t) => t.id), [theirs.transaction.id]);
   });
 
   it('sends payouts', async () => {

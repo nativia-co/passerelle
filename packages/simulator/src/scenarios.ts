@@ -21,7 +21,7 @@ export const SCENARIOS: readonly Scenario[] = [
   { suffix: '0006', name: 'invalid_account', description: 'Fails at once: no mobile money account for this number' },
   { suffix: '0007', name: 'limit_exceeded', description: 'Fails: daily or per transaction limit reached' },
   { suffix: '0008', name: 'slow_success', description: 'Succeeds after a long delay (network congestion)' },
-  { suffix: '0009', name: 'manual', description: 'Stays pending until you approve or decline it in the dashboard' },
+  { suffix: '0009', name: 'manual', description: 'Stays pending until you approve or decline it in the dashboard; past its delay it becomes unconfirmed' },
   {
     suffix: '0010',
     name: 'network_cut',

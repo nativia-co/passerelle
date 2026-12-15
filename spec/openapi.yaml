@@ -23,8 +23,10 @@ paths:
         Usually answers `pending`: the customer confirms on their phone, then a webhook tells you
         the final status. If the operator's answer was lost (timeout, connection cut), the payment
         is still created with `operator_reference: null`: Passerelle asks the operator by its own id
-        and either goes on or fails it with `operator_unavailable`. A `502 operator_error` means the
-        operator was never reached and nothing was created.
+        when it can, and either goes on or fails it with `operator_unavailable` once the operator
+        confirms it never got it. When the operator cannot confirm, the payment becomes
+        `unconfirmed` at its delay: do not deliver, do not cancel, wait for the final webhook.
+        A `502 operator_error` means the operator was never reached and nothing was created.
       operationId: createPayment
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
@@ -62,6 +64,31 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Transaction' }
         '401': { $ref: '#/components/responses/Error' }
+  /v1/payments/{id}/transitions:
+    get:
+      summary: The history of a payment
+      description: Every status change, oldest first, with what caused it. Append only, never edited.
+      operationId: listPaymentTransitions
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/TransitionList' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/payouts/{id}/transitions:
+    get:
+      summary: The history of a payout
+      operationId: listPayoutTransitions
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/TransitionList' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/refunds/{id}/transitions:
+    get:
+      summary: The history of a refund
+      operationId: listRefundTransitions
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/TransitionList' }
+        '404': { $ref: '#/components/responses/Error' }
   /v1/payments/{id}/refunds:
     post:
       summary: Refund a succeeded payment, in full or in part
@@ -258,7 +285,10 @@ paths:
 webhooks:
   transactionEvent:
     post:
-      summary: A transaction reached a final status
+      summary: A transaction became unconfirmed or reached a final status
+      description: |
+        At least one `*.unconfirmed` may come before the final event: the delay passed and the
+        operator has not said whether money moved. Exactly one final event follows, possibly late.
       operationId: transactionEvent
       parameters:
         - in: header
@@ -295,6 +325,15 @@ components:
             properties:
               object: { const: list }
               data: { type: array, items: { $ref: '#/components/schemas/Transaction' } }
+    TransitionList:
+      description: Oldest first
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              object: { const: list }
+              data: { type: array, items: { $ref: '#/components/schemas/Transition' } }
     Error:
       description: Error
       content:
@@ -311,7 +350,24 @@ components:
                   param: { type: string }
   schemas:
     Operator: { enum: [mtn_momo, orange_money, wave, mpesa, airtel_money, moov_money] }
-    Status: { enum: [pending, succeeded, failed, expired] }
+    Status:
+      description: |
+        `pending` and `unconfirmed` are open, the others final. `unconfirmed`: the operator has not
+        confirmed whether money moved; Passerelle keeps asking, then reconciliation decides.
+      enum: [pending, unconfirmed, succeeded, failed, expired]
+    TransitionSource: { enum: [api, operator, timer, recovery, reconciliation, manual] }
+    Transition:
+      type: object
+      properties:
+        id: { type: string, example: tr_01JF8Z3K7Q2XABCDEF0123456789 }
+        object: { const: transition }
+        transaction_id: { type: string }
+        account_id: { type: string }
+        from: { oneOf: [{ $ref: '#/components/schemas/Status' }, { type: 'null' }], description: '`null` on the creation line' }
+        to: { $ref: '#/components/schemas/Status' }
+        source: { $ref: '#/components/schemas/TransitionSource' }
+        failure_code: { oneOf: [{ $ref: '#/components/schemas/FailureCode' }, { type: 'null' }] }
+        created_at: { type: string, format: date-time }
     FailureCode: { enum: [insufficient_funds, rejected_by_user, invalid_account, limit_exceeded, operator_unavailable, operator_error, timeout] }
     CreateTransaction:
       type: object
@@ -335,6 +391,7 @@ components:
       properties:
         id: { type: string, example: pay_01JF8Z3K7Q2XABCDEF0123456789 }
         object: { enum: [payment, payout, refund] }
+        account_id: { type: string, example: acct_default, description: 'The merchant account that owns it. acct_default for a single merchant' }
         amount: { type: integer }
         currency: { type: string }
         operator: { $ref: '#/components/schemas/Operator' }
@@ -352,7 +409,7 @@ components:
         livemode: { type: boolean }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
-        expires_at: { type: string, format: date-time, description: After this instant a pending transaction becomes expired }
+        expires_at: { type: string, format: date-time, description: 'At this instant Passerelle asks the operator one last time: a pending transaction then becomes final, or unconfirmed' }
     NextAction:
       description: What the customer must do next, when the operator needs a page or an app (Wave, Orange Money Web Payment)
       oneOf:
@@ -366,6 +423,12 @@ components:
       properties:
         id: { type: string, description: 'Same id on redelivery, deduplicate on it' }
         object: { const: event }
-        type: { enum: [payment.succeeded, payment.failed, payment.expired, payout.succeeded, payout.failed, payout.expired, refund.succeeded, refund.failed, refund.expired] }
+        type:
+          enum:
+            [
+              payment.unconfirmed, payment.succeeded, payment.failed, payment.expired,
+              payout.unconfirmed, payout.succeeded, payout.failed, payout.expired,
+              refund.unconfirmed, refund.succeeded, refund.failed, refund.expired,
+            ]
         created_at: { type: string, format: date-time }
         data: { $ref: '#/components/schemas/Transaction' }

@@ -11,7 +11,7 @@ export function normalizePhone(input: string): string | null {
 
 /**
  * Guesses the operator from the number when the country uses fixed prefixes.
- * Only Cameroon is covered for now: contributions for other countries are welcome.
+ * Currently covers Cameroon (+237) and Côte d'Ivoire (+225); contributions for other countries are welcome.
  */
 export function detectOperator(phone: string): Operator | null {
   if (phone.startsWith('+237') && phone.length === 13) {
@@ -20,6 +20,13 @@ export function detectOperator(phone: string): Operator | null {
     const p3 = Number(n.slice(0, 3));
     if (p2 === 67 || (p3 >= 650 && p3 <= 654) || (p3 >= 680 && p3 <= 684)) return 'mtn_momo';
     if (p2 === 69 || (p3 >= 655 && p3 <= 659) || (p3 >= 685 && p3 <= 689)) return 'orange_money';
+  }
+  // Côte d'Ivoire (+225 + 10 digits) — source: ARTCI 10-digit numbering plan (https://www.artci.ci/, in force since 31 Jan 2021): 01 = Moov, 05 = MTN, 07 = Orange.
+  if (phone.startsWith('+225') && phone.length === 14) {
+    const p2 = phone.slice(4, 6);
+    if (p2 === '01') return 'moov_money';
+    if (p2 === '05') return 'mtn_momo';
+    if (p2 === '07') return 'orange_money';
   }
   return null;
 }

@@ -33,6 +33,10 @@ describe('phone numbers', () => {
     assert.equal(detectOperator('+237699000000'), 'orange_money');
     assert.equal(detectOperator('+237686000000'), 'orange_money');
     assert.equal(detectOperator('+237620000000'), null);
+    assert.equal(detectOperator('+2250700000000'), 'orange_money');
+    assert.equal(detectOperator('+2250500000000'), 'mtn_momo');
+    assert.equal(detectOperator('+2250100000000'), 'moov_money');
+    assert.equal(detectOperator('+2250200000000'), null);
     assert.equal(detectOperator('+221770000000'), null);
   });
 });

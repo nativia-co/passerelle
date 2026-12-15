@@ -35,16 +35,16 @@
       <section class="hero" data-hero>
         <svg class="rives" viewBox="0 0 100 61.8" aria-hidden="true"><path class="major" d="M0 61.8V0A61.8 61.8 0 0 1 61.8 61.8Z"/><path class="minor" d="M100 61.8V23.6A38.2 38.2 0 0 0 61.8 61.8Z"/></svg>
         <h1 class="headline" data-split>One API for mobile money.</h1>
-        <p class="ops-line">MTN MoMo · Orange Money · Wave · M-Pesa</p>
+        <p class="ops-line"><pas-operator operator="mtn_momo" compact></pas-operator><pas-operator operator="orange_money" compact></pas-operator><pas-operator operator="wave" compact></pas-operator><pas-operator operator="mpesa" compact></pas-operator></p>
         <div class="actions">
           <pas-button size="lg" href="https://github.com/nativia-co/passerelle#quick-start">Get started</pas-button>
           <pas-button size="lg" variant="secondary" href="https://github.com/nativia-co/passerelle"><pas-icon slot="start" name="github"></pas-icon>GitHub</pas-button>
         </div>
         <figure class="photo" data-photo>
           <img src="images/hero.webp" srcset="images/hero-900.webp 900w, images/hero.webp 1800w" sizes="(max-width: 987px) 100vw, 1180px" width="1800" height="1013" alt="Four friends in a park take a selfie with a phone, laughing." fetchpriority="high" />
-          <div class="chip chip-paid" aria-hidden="true"><span class="mark"><svg viewBox="0 0 100 61.8"><path d="M0 61.8V0A61.8 61.8 0 0 1 61.8 61.8Z"/><path d="M100 61.8V23.6A38.2 38.2 0 0 0 61.8 61.8Z"/></svg></span><span><b>Paiement reçu</b><small>MTN MoMo · Boutique Akwa</small></span><strong>+15&nbsp;000&nbsp;FCFA</strong></div>
-          <div class="chip chip-wave" aria-hidden="true"><span class="dot"></span><span><b>Wave</b><small>Dakar · à l'instant</small></span><strong>7&nbsp;500&nbsp;XOF</strong></div>
-          <div class="chip chip-mpesa" aria-hidden="true"><span class="dot"></span><span><b>M-Pesa</b><small>Nairobi</small></span><strong>1&nbsp;200&nbsp;KES</strong></div>
+          <div class="chip chip-paid" aria-hidden="true"><pas-operator operator="mtn_momo" compact></pas-operator><span><b>Paiement reçu</b><small>Boutique Akwa, Douala</small></span><strong>+15&nbsp;000&nbsp;FCFA</strong></div>
+          <div class="chip chip-wave" aria-hidden="true"><pas-operator operator="wave" compact></pas-operator><span><b>Paiement reçu</b><small>Dakar, à l'instant</small></span><strong>+7&nbsp;500&nbsp;XOF</strong></div>
+          <div class="chip chip-mpesa" aria-hidden="true"><pas-operator operator="mpesa" compact></pas-operator><span><b>Payment received</b><small>Nairobi, just now</small></span><strong>+1&nbsp;200&nbsp;KES</strong></div>
           <figcaption>Photo: Vitaly Gariev, <a href="https://unsplash.com/photos/iKbIEaCvX5A">Unsplash</a></figcaption>
         </figure>
       </section>
@@ -62,13 +62,16 @@
               <div class="txt"><span class="n">01</span><h3>Your customer pays on your site.</h3><p>One call to Passerelle with an amount and a phone number. This is the real checkout component.</p></div>
             </li>
             <li>
-              <div class="vis"><div class="route"><span class="in">+237 6 70 00 00 00 →</span><ul>
-                <li class="hit"><pas-operator operator="mtn_momo"></pas-operator><code>Collection API · 201</code></li>
-                <li><pas-operator operator="orange_money"></pas-operator></li>
-                <li><pas-operator operator="wave"></pas-operator></li>
-                <li><pas-operator operator="mpesa"></pas-operator></li>
-              </ul></div></div>
-              <div class="txt"><span class="n">02</span><h3>Passerelle finds the operator.</h3><p>The number says MTN MoMo in Cameroon. Passerelle speaks its API, keeps the idempotency key, and waits.</p></div>
+              <div class="vis"><div class="route">
+                <p class="in"><span class="cc">+237</span> 6&nbsp;70&nbsp;00&nbsp;00&nbsp;00</p>
+                <ul>
+                  <li class="hit"><pas-operator operator="mtn_momo"></pas-operator><pas-status status="pending"></pas-status><span class="api">Request sent to the MTN Collection API</span></li>
+                  <li><pas-operator operator="orange_money"></pas-operator></li>
+                  <li><pas-operator operator="wave"></pas-operator></li>
+                  <li><pas-operator operator="mpesa"></pas-operator></li>
+                </ul>
+              </div></div>
+              <div class="txt"><span class="n">02</span><h3>Passerelle finds the operator.</h3><p>In Cameroon, a number that starts with 67 is MTN MoMo. Passerelle speaks its API, keeps the idempotency key, and waits.</p></div>
             </li>
             <li>
               <div class="vis" role="group" aria-label="The customer's phone"><div class="phone-screen">
@@ -160,7 +163,7 @@ Passerelle-Signature: t=1765791240,v1=5f1c…
     <footer>
       <div class="wrap">
         <span>Built in Cameroon by <a href="https://nativia.co">Nativia</a> and contributors.</span>
-        <span>Operator names belong to their owners. Passerelle is not affiliated with them.</span>
+        <span>Operator names and logos are trademarks of their owners, shown to identify the payment method. Passerelle is not affiliated with them.</span>
       </div>
     </footer>
   </body>

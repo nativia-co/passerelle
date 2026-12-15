@@ -223,11 +223,11 @@ Send an `Idempotency-Key` header with each write. The same key with the same bod
 
 Refunds send money back to the payer. The body is optional: `amount` (defaults to what is left), `reason`, `metadata`. The amount is reserved on the payment before the operator is called, so refunds never add up to more than was paid, even when two arrive at once; a refund that fails gives its amount back. The payment shows `amount_refunded`, the refund points to it with `payment_id`, and you receive `refund.succeeded` or `refund.failed`. The simulator supports refunds today; real connectors will add them one by one ([#8](https://github.com/nativia-co/passerelle/issues/8)).
 
-Statuses: `pending` → `succeeded` | `failed` | `expired`. Failure codes: `insufficient_funds`, `rejected_by_user`, `invalid_account`, `limit_exceeded`, `operator_unavailable`, `operator_error`, `timeout`.
+Statuses: `pending` → `succeeded` | `failed` | `expired`. When the delay passes and the operator has not confirmed whether money moved, the transaction becomes `unconfirmed` instead of being guessed `expired`: do not deliver and do not cancel, Passerelle keeps asking the operator and sends the final event when it knows ([ADR 0014](docs/adr/0014-state-machine-v2.md)). `GET /v1/payments/{id}/transitions` gives the full history, with what caused each change. Every transaction carries an `account_id` (`acct_default` for a single merchant, [ADR 0015](docs/adr/0015-account-everywhere.md)). Failure codes: `insufficient_funds`, `rejected_by_user`, `invalid_account`, `limit_exceeded`, `operator_unavailable`, `operator_error`, `timeout`.
 
 ### Webhooks
 
-Events: `payment.succeeded`, `payment.failed`, `payment.expired`, and the same for `payout.*`. Each request carries a `Passerelle-Signature: t=<timestamp>,v1=<hmac>` header. Verify it with the raw body:
+Events: `payment.succeeded`, `payment.failed`, `payment.expired`, and the same for `payout.*` and `refund.*`. A `*.unconfirmed` event may come first; exactly one final event follows. Each request carries a `Passerelle-Signature: t=<timestamp>,v1=<hmac>` header. Verify it with the raw body:
 
 ```js
 import { verifySignature } from '@nativia/passerelle';
@@ -367,8 +367,10 @@ Comment on the issue to take it, so two people do not work on the same thing. Th
 
 ### Contributors
 
-Thank you to everyone who tests, reviews or writes code for Passerelle. The full list is on the [contributors page](https://github.com/nativia-co/passerelle/graphs/contributors). Once your contribution is merged, we add your name here. A sandbox report that ends up in the docs counts too.
+Thank you to everyone who tests, reviews or writes code for Passerelle. Your avatar appears here as soon as your contribution is merged.
+
+<a href="https://github.com/nativia-co/passerelle/graphs/contributors"><img src="https://contrib.rocks/image?repo=nativia-co/passerelle" alt="Passerelle contributors"></a>
 
 ## License
 
-[Apache 2.0](LICENSE), except the operator logos in `sdk/android/passerelle/src/brand`, which are trademarks of their owners ([notice](sdk/android/passerelle/brand/NOTICE.md)). Built in Cameroon by [Nativia](https://nativia.co) and contributors.
+[Apache 2.0](LICENSE), except the operator logos shipped with the SDKs and the web components, which are trademarks of their owners ([Android](sdk/android/passerelle/brand/NOTICE.md), [Flutter](sdk/flutter/brand/NOTICE.md), [iOS](sdk/ios/brand/NOTICE.md), [web](packages/ui/brand/NOTICE.md)). Built in Cameroon by [Nativia](https://nativia.co) and contributors.

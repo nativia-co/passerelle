@@ -11,6 +11,16 @@ Thank you for helping make mobile money easy to integrate for every developer. I
 - **Improve the docs** or translate them.
 - **Pick an issue** labeled `good first issue` or `help wanted`.
 
+## Claiming an issue
+
+To avoid two people doing the same work:
+
+- **Say you are taking it.** Comment on the issue before you start coding; a maintainer will assign it to you.
+- **An assigned issue is reserved.** If an issue is assigned to someone else, ask them on the issue before writing code for it.
+- **A claim expires.** Without any sign of activity (a comment, a draft pull request, a pushed branch) for about 7 days, a maintainer may unassign the issue and anyone can pick it up. If you need more time, just say so.
+- **An unassigned issue goes to the first correct pull request.**
+- **Issues split by country or operator** (phone prefixes, connectors...) are claimed one country or operator at a time, so several people can work on the same issue.
+
 ## Development
 
 Requirements: Node.js 22 or newer. No operator account is needed.

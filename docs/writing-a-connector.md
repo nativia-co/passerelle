@@ -23,7 +23,8 @@ export class WaveConnector implements Connector {
   }
 
   async getStatus(req: ConnectorRequest, operatorReference: string): Promise<ConnectorResult> {
-    // Map the operator status to 'pending' | 'succeeded' | 'failed' | 'expired'
+    // Map the operator status to 'pending' | 'succeeded' | 'failed' | 'expired'.
+    // Answer 'pending' whenever the operator has not decided: never guess a failure (ADR 0014).
     // and its error codes to a FailureCode.
   }
 }

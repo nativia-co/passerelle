@@ -2,7 +2,7 @@
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { Engine, type EngineOptions } from '@nativia/passerelle-core';
-import { OPERATORS, type PasserelleEvent, type Transaction } from '@nativia/passerelle-core';
+import { FINAL_STATUSES, OPERATORS, type PasserelleEvent, type Transaction } from '@nativia/passerelle-core';
 import { SimulatedNetwork } from './simulator.js';
 
 export function fastEngine(extra: Partial<EngineOptions> = {}) {
@@ -17,11 +17,17 @@ export function fastEngine(extra: Partial<EngineOptions> = {}) {
   return { engine, network };
 }
 
-export function waitForEvent(engine: Engine, id: string, timeoutMs = 2000): Promise<PasserelleEvent> {
+/** The next event of a transaction, or the next one matching `accept`. */
+export function waitForEvent(
+  engine: Engine,
+  id: string,
+  timeoutMs = 2000,
+  accept: (e: PasserelleEvent) => boolean = () => true,
+): Promise<PasserelleEvent> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`no event for ${id}`)), timeoutMs);
     const off = engine.onEvent((e) => {
-      if (e.data.id === id) {
+      if (e.data.id === id && accept(e)) {
         clearTimeout(timer);
         off();
         resolve(e);
@@ -30,9 +36,12 @@ export function waitForEvent(engine: Engine, id: string, timeoutMs = 2000): Prom
   });
 }
 
-export async function final(engine: Engine, tx: Transaction): Promise<Transaction> {
-  if (tx.status !== 'pending') return tx;
-  return (await waitForEvent(engine, tx.id)).data;
+/** Waits for the final status (`succeeded`, `failed` or `expired`), past any `unconfirmed` event. */
+export async function final(engine: Engine, tx: Transaction, timeoutMs = 2000): Promise<Transaction> {
+  if (FINAL_STATUSES.includes(tx.status)) return tx;
+  const waiting = waitForEvent(engine, tx.id, timeoutMs, (e) => FINAL_STATUSES.includes(e.data.status));
+  const now = await engine.get(tx.id);
+  return FINAL_STATUSES.includes(now.status) ? now : (await waiting).data;
 }
 
 export async function listen(server: Server): Promise<string> {
