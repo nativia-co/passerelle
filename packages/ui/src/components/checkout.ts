@@ -41,6 +41,7 @@ export class PasCheckout extends LitElement {
     lang: {},
     resendable: { type: Boolean },
     flat: { type: Boolean, reflect: true },
+    marks: {},
     now: { state: true },
   };
   declare transaction: CheckoutTransaction | null;
@@ -49,6 +50,8 @@ export class PasCheckout extends LitElement {
   declare resendable: boolean;
   /** No own background: for use inside a sheet or a page that already provides one. */
   declare flat: boolean;
+  /** `neutral`: Passerelle's marks instead of the operators' logos. */
+  declare marks: 'logos' | 'neutral';
   declare now: number;
   private ticker: ReturnType<typeof setInterval> | undefined;
 
@@ -58,6 +61,7 @@ export class PasCheckout extends LitElement {
     this.merchant = '';
     this.lang = 'fr';
     this.resendable = false;
+    this.marks = 'logos';
     this.flat = false;
     this.now = Date.now();
   }
@@ -118,7 +122,7 @@ export class PasCheckout extends LitElement {
     const left = pending ? this.remaining() : null;
     return html`<section class="sheet" aria-labelledby="amount" lang=${lang(this.lang)}>
       <div class="head">
-        <pas-operator operator=${tx.operator}></pas-operator>
+        <pas-operator operator=${tx.operator} marks=${this.marks}></pas-operator>
         ${this.merchant ? html`<span class="to">${t.paying}<b>${this.merchant}</b></span>` : nothing}
       </div>
       <div class="amount" id="amount">

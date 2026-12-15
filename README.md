@@ -371,4 +371,4 @@ Thank you to everyone who tests, reviews or writes code for Passerelle. The full
 
 ## License
 
-[Apache 2.0](LICENSE), except the operator logos in `sdk/android/passerelle/src/brand`, which are trademarks of their owners ([notice](sdk/android/passerelle/brand/NOTICE.md)). Built in Cameroon by [Nativia](https://nativia.co) and contributors.
+[Apache 2.0](LICENSE), except the operator logos shipped with the SDKs and the web components, which are trademarks of their owners ([Android](sdk/android/passerelle/brand/NOTICE.md), [Flutter](sdk/flutter/brand/NOTICE.md), [iOS](sdk/ios/brand/NOTICE.md), [web](packages/ui/brand/NOTICE.md)). Built in Cameroon by [Nativia](https://nativia.co) and contributors.
