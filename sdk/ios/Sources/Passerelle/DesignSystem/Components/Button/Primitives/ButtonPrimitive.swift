@@ -24,9 +24,14 @@ struct ButtonPrimitive: View {
                 .background(background.map { AnyView(PasCornerShape(corners: corners).fill($0)) } ?? AnyView(EmptyView()))
                 .contentShape(PasCornerShape(corners: corners))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(UndimmedStyle())
         .disabled(!enabled)
         .opacity(enabled ? 1 : disabledOpacity)
         .animation(.pasFast, value: enabled)
     }
+}
+
+/// The plain style dims a disabled label a second time: the token's opacity is the only dimming.
+private struct UndimmedStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
