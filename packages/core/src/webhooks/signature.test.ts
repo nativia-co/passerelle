@@ -33,6 +33,14 @@ describe('phone numbers', () => {
     assert.equal(detectOperator('+237699000000'), 'orange_money');
     assert.equal(detectOperator('+237686000000'), 'orange_money');
     assert.equal(detectOperator('+237620000000'), null);
+    assert.equal(detectOperator('+254712000000'), 'mpesa');
+    assert.equal(detectOperator('+254758000000'), 'mpesa');
+    assert.equal(detectOperator('+254112000000'), 'mpesa');
+    assert.equal(detectOperator('+254733000000'), 'airtel_money');
+    assert.equal(detectOperator('+254752000000'), 'airtel_money');
+    assert.equal(detectOperator('+254101000000'), 'airtel_money');
+    assert.equal(detectOperator('+254770000000'), null);
+    assert.equal(detectOperator('+254747000000'), null);
     assert.equal(detectOperator('+221770000000'), null);
   });
 });
