@@ -49,10 +49,10 @@ extension PasCornerShape: InsettableShape {
         ))
     }
 
-    func inset(_ amount: CGFloat) -> some Shape { InsetShape(base: self, amount: amount) }
+    func inset(_ amount: CGFloat) -> some Shape { InsetCornerShape(base: self, amount: amount) }
 }
 
-private struct InsetShape: Shape {
+private struct InsetCornerShape: Shape {
     let base: PasCornerShape
     let amount: CGFloat
     func path(in rect: CGRect) -> Path { base.inset(by: amount).path(in: rect.insetBy(dx: amount, dy: amount)) }

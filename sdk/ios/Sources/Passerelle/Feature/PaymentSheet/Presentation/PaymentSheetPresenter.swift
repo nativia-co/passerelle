@@ -103,19 +103,21 @@ private func done(_ header: SheetHeaderUiModel, _ p: Payment, _ l: PasserelleStr
     if !p.phone.trimmingCharacters(in: .whitespaces).isEmpty {
         summary.append(.init(label: l.summaryNumber, value: p.phone, isNumber: true))
     }
+    let title: String = switch outcome {
+    case .paid: l.statusSucceeded
+    case .failed: l.statusFailed
+    case .expired: l.statusExpired
+    }
+    let detail: String = switch outcome {
+    case .paid: l.detailSucceeded
+    case .expired: l.detailExpired
+    case .failed: [reason, l.detailFailed].compactMap { $0 }.joined(separator: " ")
+    }
     return SheetDoneUiState(
         header: header,
         outcome: outcome,
-        title: switch outcome {
-        case .paid: l.statusSucceeded
-        case .failed: l.statusFailed
-        case .expired: l.statusExpired
-        },
-        detail: switch outcome {
-        case .paid: l.detailSucceeded
-        case .expired: l.detailExpired
-        case .failed: [reason, l.detailFailed].compactMap { $0 }.joined(separator: " ")
-        },
+        title: title,
+        detail: detail,
         summary: summary,
         primaryLabel: outcome == .paid ? l.close : l.retry,
         closeLabel: outcome == .paid ? nil : l.close
