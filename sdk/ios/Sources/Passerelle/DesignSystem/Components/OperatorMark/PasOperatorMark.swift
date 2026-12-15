@@ -13,3 +13,17 @@ public struct PasOperatorMark: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Light") {
+    HStack { ForEach(PasOperatorBrand.allCases, id: \.self) { PasOperatorMark(.logo($0)) } }
+        .padding()
+}
+
+#Preview("Dark") {
+    HStack { ForEach(PasOperatorBrand.allCases, id: \.self) { PasOperatorMark(.logo($0)) } }
+        .padding()
+        .background(PasserelleColors.dark.surface)
+        .preferredColorScheme(.dark)
+}
+#endif

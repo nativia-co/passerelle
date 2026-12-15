@@ -12,3 +12,17 @@ public struct PasSummary: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Light") {
+    PasSummary(.receipt([.init(label: "Référence", value: "CMD-1042", style: .number), .init(label: "Opérateur", value: "MTN MoMo")]))
+        .padding()
+}
+
+#Preview("Dark") {
+    PasSummary(.receipt([.init(label: "Référence", value: "CMD-1042", style: .number), .init(label: "Opérateur", value: "MTN MoMo")]))
+        .padding()
+        .background(PasserelleColors.dark.surface)
+        .preferredColorScheme(.dark)
+}
+#endif

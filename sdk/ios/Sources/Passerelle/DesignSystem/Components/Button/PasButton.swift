@@ -18,3 +18,17 @@ public struct PasButton: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Light") {
+    VStack { PasButton(.primary("Payer 15 000 FCFA")) {}; PasButton(.primary("Payer", enabled: false)) {}; PasButton(.secondary("Annuler")) {}; PasButton(.quiet("Fermer")) {} }
+        .padding()
+}
+
+#Preview("Dark") {
+    VStack { PasButton(.primary("Payer 15 000 FCFA")) {}; PasButton(.primary("Payer", enabled: false)) {}; PasButton(.secondary("Annuler")) {}; PasButton(.quiet("Fermer")) {} }
+        .padding()
+        .background(PasserelleColors.dark.surface)
+        .preferredColorScheme(.dark)
+}
+#endif

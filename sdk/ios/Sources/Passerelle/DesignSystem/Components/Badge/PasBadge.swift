@@ -12,3 +12,17 @@ public struct PasBadge: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Light") {
+    VStack { PasBadge(.text("Expire dans 3:57")); PasBadge(.text("Payé", tone: .success)); PasBadge(.text("Échec", tone: .danger)) }
+        .padding()
+}
+
+#Preview("Dark") {
+    VStack { PasBadge(.text("Expire dans 3:57")); PasBadge(.text("Payé", tone: .success)); PasBadge(.text("Échec", tone: .danger)) }
+        .padding()
+        .background(PasserelleColors.dark.surface)
+        .preferredColorScheme(.dark)
+}
+#endif

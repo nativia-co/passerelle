@@ -23,3 +23,17 @@ public struct PasPhoneField: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Light") {
+    VStack { PasPhoneField(.national(label: "Numéro mobile money", prefix: "+237", digits: "670000000", groups: [1, 2, 2, 2, 2], accessibilityLabel: "Numéro", hint: "Le numéro qui recevra la demande")) { _ in }; PasPhoneField(.national(label: "Numéro", prefix: "+237", digits: "69", groups: [1, 2, 2, 2, 2], accessibilityLabel: "Numéro", error: "Numéro incomplet")) { _ in } }
+        .padding()
+}
+
+#Preview("Dark") {
+    VStack { PasPhoneField(.national(label: "Numéro mobile money", prefix: "+237", digits: "670000000", groups: [1, 2, 2, 2, 2], accessibilityLabel: "Numéro", hint: "Le numéro qui recevra la demande")) { _ in }; PasPhoneField(.national(label: "Numéro", prefix: "+237", digits: "69", groups: [1, 2, 2, 2, 2], accessibilityLabel: "Numéro", error: "Numéro incomplet")) { _ in } }
+        .padding()
+        .background(PasserelleColors.dark.surface)
+        .preferredColorScheme(.dark)
+}
+#endif

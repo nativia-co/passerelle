@@ -3,9 +3,9 @@ name: iOS SDK
 on:
   push:
     branches: [main, 'ios-*']
-    paths: ['sdk/ios/**', 'sdk/scripts/**', 'sdk/flutter/lib/src/l10n/arb/**', 'packages/tokens/**', '.github/workflows/ios.yml']
+    paths: ['Package.swift', 'sdk/ios/**', 'sdk/scripts/**', 'sdk/flutter/lib/src/l10n/arb/**', 'packages/tokens/**', '.github/workflows/ios.yml']
   pull_request:
-    paths: ['sdk/ios/**', 'sdk/scripts/**', 'sdk/flutter/lib/src/l10n/arb/**', 'packages/tokens/**', '.github/workflows/ios.yml']
+    paths: ['Package.swift', 'sdk/ios/**', 'sdk/scripts/**', 'sdk/flutter/lib/src/l10n/arb/**', 'packages/tokens/**', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,8 @@ jobs:
         run: node sdk/scripts/strings.mjs --check
       - name: Build for macOS
         working-directory: sdk/ios
+        run: swift build
+      - name: The root manifest (what apps install) builds too
         run: swift build
       - name: Pick an iPhone simulator
         id: sim

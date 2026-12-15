@@ -12,3 +12,17 @@ public struct PasCrossing: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Light") {
+    HStack { ForEach(PasCrossingState.allCases, id: \.self) { PasCrossing(.status($0, accessibilityLabel: "\($0)")) } }
+        .padding()
+}
+
+#Preview("Dark") {
+    HStack { ForEach(PasCrossingState.allCases, id: \.self) { PasCrossing(.status($0, accessibilityLabel: "\($0)")) } }
+        .padding()
+        .background(PasserelleColors.dark.surface)
+        .preferredColorScheme(.dark)
+}
+#endif

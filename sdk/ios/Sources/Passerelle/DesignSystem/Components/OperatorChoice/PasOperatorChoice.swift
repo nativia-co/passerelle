@@ -17,3 +17,17 @@ public struct PasOperatorChoice: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Light") {
+    PasOperatorChoice(.grid(options: [.init(label: "MTN MoMo", mark: .logo(.mtnMomo)), .init(label: "Orange Money", mark: .logo(.orangeMoney)), .init(label: "Wave", mark: .neutral(.wave))], selectedIndex: 0)) { _ in }
+        .padding()
+}
+
+#Preview("Dark") {
+    PasOperatorChoice(.grid(options: [.init(label: "MTN MoMo", mark: .logo(.mtnMomo)), .init(label: "Orange Money", mark: .logo(.orangeMoney)), .init(label: "Wave", mark: .neutral(.wave))], selectedIndex: 0)) { _ in }
+        .padding()
+        .background(PasserelleColors.dark.surface)
+        .preferredColorScheme(.dark)
+}
+#endif

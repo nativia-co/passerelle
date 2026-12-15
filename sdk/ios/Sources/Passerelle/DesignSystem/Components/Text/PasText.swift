@@ -13,3 +13,17 @@ public struct PasText: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Light") {
+    VStack(alignment: .leading) { PasText(.plain("Paiement reçu", style: .title)); PasText(.plain("Vous pouvez fermer cet écran.", tone: .muted)); PasText(.plain("Erreur", style: .caption, tone: .danger)) }
+        .padding()
+}
+
+#Preview("Dark") {
+    VStack(alignment: .leading) { PasText(.plain("Paiement reçu", style: .title)); PasText(.plain("Vous pouvez fermer cet écran.", tone: .muted)); PasText(.plain("Erreur", style: .caption, tone: .danger)) }
+        .padding()
+        .background(PasserelleColors.dark.surface)
+        .preferredColorScheme(.dark)
+}
+#endif

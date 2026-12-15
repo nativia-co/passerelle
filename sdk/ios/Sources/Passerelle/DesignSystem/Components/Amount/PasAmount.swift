@@ -12,3 +12,17 @@ public struct PasAmount: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Light") {
+    PasAmount(.display(figures: "15\u{202F}000", unit: "FCFA", accessibilityLabel: "15 000 FCFA"))
+        .padding()
+}
+
+#Preview("Dark") {
+    PasAmount(.display(figures: "15\u{202F}000", unit: "FCFA", accessibilityLabel: "15 000 FCFA"))
+        .padding()
+        .background(PasserelleColors.dark.surface)
+        .preferredColorScheme(.dark)
+}
+#endif

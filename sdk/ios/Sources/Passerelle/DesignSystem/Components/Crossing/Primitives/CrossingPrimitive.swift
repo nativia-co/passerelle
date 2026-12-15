@@ -17,8 +17,8 @@ struct CrossingPrimitive: View {
 
     var body: some View {
         ZStack {
-            RivesBank(major: true, shift: 0).fill(major)
-            RivesBank(major: false, shift: shift).fill(minor).opacity(breathing && low ? breatheLow : 1)
+            PasRivesBank(major: true, shift: 0).fill(major)
+            PasRivesBank(major: false, shift: shift).fill(minor).opacity(breathing && low ? breatheLow : 1)
         }
         .frame(width: width, height: width / rivesRatio)
         .animation(.timingCurve(0.4, 0, 0.2, 1, duration: change), value: major)

@@ -12,3 +12,17 @@ public struct PasLabel: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Light") {
+    VStack(alignment: .leading) { PasLabel(.field("Numéro mobile money")); PasLabel(.field("Numéro", state: .focused)); PasLabel(.field("Numéro", state: .error)) }
+        .padding()
+}
+
+#Preview("Dark") {
+    VStack(alignment: .leading) { PasLabel(.field("Numéro mobile money")); PasLabel(.field("Numéro", state: .focused)); PasLabel(.field("Numéro", state: .error)) }
+        .padding()
+        .background(PasserelleColors.dark.surface)
+        .preferredColorScheme(.dark)
+}
+#endif
