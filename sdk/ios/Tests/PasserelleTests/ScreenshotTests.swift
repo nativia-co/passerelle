@@ -42,8 +42,11 @@ final class ScreenshotTests: XCTestCase {
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        // Unit tests run without a host app, where drawHierarchy draws black: render the layers.
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            host.view.layer.render(in: ctx.cgContext)
         }
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../screenshots").standardized
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
