@@ -1,0 +1,47 @@
+name: iOS SDK
+
+on:
+  push:
+    branches: [main, 'ios-*']
+    paths: ['sdk/ios/**', 'sdk/scripts/**', 'sdk/flutter/lib/src/l10n/arb/**', 'packages/tokens/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['sdk/ios/**', 'sdk/scripts/**', 'sdk/flutter/lib/src/l10n/arb/**', 'packages/tokens/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generated strings are up to date
+        run: node sdk/scripts/strings.mjs --check
+      - name: Build for macOS
+        working-directory: sdk/ios
+        run: swift build
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | test("^iPhone [0-9]+$"))] | last | .udid')
+          echo "Simulator: $id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Logic tests and screenshots on the iOS simulator
+        working-directory: sdk/ios
+        run: |
+          xcodebuild -list
+          set -o pipefail
+          xcodebuild test -scheme Passerelle -destination "id=${{ steps.sim.outputs.id }}" -skipPackagePluginValidation | tail -n 120
+      - name: Commit the screenshots (working branches only)
+        if: github.ref != 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sdk/ios/screenshots
+          git diff --cached --quiet || (git commit -m "iOS screenshots" && git push)
