@@ -26,6 +26,7 @@ struct ButtonPrimitive: View {
         }
         .buttonStyle(UndimmedStyle())
         .disabled(!enabled)
+        .compositingGroup()
         .opacity(enabled ? 1 : disabledOpacity)
         .animation(.pasFast, value: enabled)
     }
