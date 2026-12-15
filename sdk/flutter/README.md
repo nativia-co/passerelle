@@ -68,7 +68,7 @@ The SDK follows the [three-layer UI architecture](https://github.com/gabriel-The
 
 - **Design system** (`lib/src/design`): ten public components, `PasText`, `PasAmount`, `PasButton`, `PasLabel`, `PasPhoneField`, `PasOperatorChoice`, `PasOperatorMark`, `PasCrossing`, `PasBadge` and `PasSummary`, each driven by a sealed UI model (`ButtonUiModel.primary(...)`) and reporting what the user does through `on…` callbacks. Their variants and primitives stay private to the package. Colours, spacing, type, shapes and motion come from tokens generated from `packages/tokens`, the same source as the website.
 - **Payment sheet feature** (`lib/src/feature/payment_sheet`): `PaymentSheetController` holds the logic, `presentPaymentSheet` turns its state into finished text (`PaymentSheetUiState`), a mapper turns that into component UI models, `PaymentSheetScreen` lays it out without state, and `PaymentSheet` (the route) connects them.
-- **Text** lives in `lib/src/l10n/arb`, one ARB file per language.
+- **Text** comes from `design/content/payment-sheet.*.arb` at the repository root, shared with Android and iOS, and is generated into `lib/src/l10n/arb`.
 
 You can build your own checkout screen from the same components:
 
@@ -101,6 +101,6 @@ flutter test --update-goldens test/sheet_screenshots_test.dart # rewrite the scr
 
 Screenshots are rendered by the test suite into `screenshots/` and compared on every change: every step of the sheet, and every component in light, dark and at 1.5x text size.
 
-Tokens are generated: change `packages/tokens/tokens/*.json`, then run `node packages/tokens/scripts/build-native.mjs`. Text is generated too: change the ARB files, then run `flutter gen-l10n`.
+Tokens are generated: change `packages/tokens/tokens/*.json`, then run `node packages/tokens/scripts/build-native.mjs`. Text is generated too: change `design/content/payment-sheet.*.arb`, run `node tools/codegen/generate.mjs` from the repository root, then `flutter gen-l10n`. The operator list (`lib/src/operator.g.dart`) comes from `design/operators/operators.json` the same way.
 
 Fonts: Lexend and Martian Mono, under the SIL Open Font License (see [licenses](licenses)).

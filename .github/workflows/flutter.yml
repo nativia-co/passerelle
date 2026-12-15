@@ -3,9 +3,9 @@ name: Flutter SDK
 on:
   push:
     branches: [main]
-    paths: ['sdk/flutter/**', 'packages/tokens/**', '.github/workflows/flutter.yml']
+    paths: ['design/**', 'sdk/flutter/**', 'packages/tokens/**', '.github/workflows/flutter.yml']
   pull_request:
-    paths: ['sdk/flutter/**', 'packages/tokens/**', '.github/workflows/flutter.yml']
+    paths: ['design/**', 'sdk/flutter/**', 'packages/tokens/**', '.github/workflows/flutter.yml']
   workflow_dispatch:
 
 permissions:

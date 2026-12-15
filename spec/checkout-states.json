@@ -1,0 +1,82 @@
+{
+  "$description": "The states a customer sees while paying, the same on the web checkout and in every SDK payment sheet (ADR 0011). Each state names the API status it shows and the copy keys of design/content that describe it. `fixtures` are public checkout views (GET /v1/checkout/{id}) to render each state in tests and screenshots. A test checks every key and status against the sources.",
+  "states": [
+    {
+      "id": "form",
+      "status": null,
+      "description": "Before any request: the customer picks an operator and types their number. Native sheets only; the web checkout starts after the merchant created the payment.",
+      "copy": { "web": [], "mobile": ["payWith", "phoneLabel", "phoneHint", "pay"] }
+    },
+    {
+      "id": "sending",
+      "status": null,
+      "description": "The request is on its way to the operator.",
+      "copy": { "web": [], "mobile": ["sending"] }
+    },
+    {
+      "id": "pending",
+      "status": "pending",
+      "description": "The operator asked the customer to confirm on their phone. Show what to do, the countdown, and that the PIN is never typed here.",
+      "copy": {
+        "web": ["statusPending", "crossingPending", "expiresIn", "neverPin", "instructionsDefault"],
+        "mobile": ["statusPending", "expiresIn", "neverPin", "instructionsDefault"]
+      }
+    },
+    {
+      "id": "unconfirmed",
+      "status": "unconfirmed",
+      "description": "The delay passed and the operator has not said whether money moved (ADR 0014). No countdown, no retry button: paying again could charge twice.",
+      "copy": { "web": ["statusUnconfirmed", "crossingUnconfirmed"], "mobile": null }
+    },
+    {
+      "id": "succeeded",
+      "status": "succeeded",
+      "description": "Paid.",
+      "copy": { "web": ["statusSucceeded", "crossingSucceeded"], "mobile": ["statusSucceeded", "detailSucceeded"] }
+    },
+    {
+      "id": "failed",
+      "status": "failed",
+      "description": "Not paid; no money was taken. The failure code picks the reason when there is one.",
+      "copy": {
+        "web": ["statusFailed", "crossingFailed"],
+        "mobile": ["statusFailed", "detailFailed", "failureInsufficientFunds", "failureRejectedByUser", "failureInvalidAccount", "failureLimitExceeded", "retry"]
+      }
+    },
+    {
+      "id": "expired",
+      "status": "expired",
+      "description": "The operator confirmed that the customer did not answer in time; no money was taken.",
+      "copy": { "web": ["statusExpired", "crossingExpired"], "mobile": ["statusExpired", "detailExpired"] }
+    }
+  ],
+  "$todo": "mobile copy of `unconfirmed`: add statusUnconfirmed and detailUnconfirmed to design/content/payment-sheet.*.arb with the sheet's unconfirmed state.",
+  "fixtures": {
+    "pending": {
+      "id": "pay_01JF8Z3K7Q2XABCDEF0123456789",
+      "object": "checkout",
+      "amount": 15000,
+      "currency": "XAF",
+      "operator": "mtn_momo",
+      "phone": "+237 6•••••••00",
+      "reference": "CMD-1042",
+      "description": "Commande 1042",
+      "status": "pending",
+      "failure_code": null,
+      "next_action": null,
+      "livemode": false,
+      "expires_at": "2026-12-15T12:05:00.000Z"
+    },
+    "unconfirmed": { "$extends": "pending", "status": "unconfirmed" },
+    "succeeded": { "$extends": "pending", "status": "succeeded" },
+    "failed": { "$extends": "pending", "status": "failed", "failure_code": "insufficient_funds" },
+    "expired": { "$extends": "pending", "status": "expired", "failure_code": "timeout" },
+    "redirect": {
+      "$extends": "pending",
+      "operator": "wave",
+      "currency": "XOF",
+      "phone": "+221 7•••••••00",
+      "next_action": { "type": "redirect", "url": "https://pay.wave.com/c/cos-example" }
+    }
+  }
+}

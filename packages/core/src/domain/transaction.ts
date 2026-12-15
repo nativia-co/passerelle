@@ -1,4 +1,5 @@
 import type { Currency } from './money.js';
+import { OPERATOR_IDS, type OperatorId } from './operators.generated.js';
 
 export type { Currency };
 
@@ -7,16 +8,10 @@ export type { Currency };
  * See spec/openapi.yaml for the HTTP contract.
  */
 
-export type Operator = 'mtn_momo' | 'orange_money' | 'wave' | 'mpesa' | 'airtel_money' | 'moov_money';
+/** Generated from design/operators/operators.json, the list every SDK reads too. */
+export type Operator = OperatorId;
 
-export const OPERATORS: readonly Operator[] = [
-  'mtn_momo',
-  'orange_money',
-  'wave',
-  'mpesa',
-  'airtel_money',
-  'moov_money',
-];
+export const OPERATORS: readonly Operator[] = OPERATOR_IDS;
 
 
 /**

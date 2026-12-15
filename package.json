@@ -22,7 +22,8 @@
     "build": "npm run build -w @nativia/passerelle-tokens && tsc -b packages/ui && npm run build -w @nativia/passerelle-dashboard && tsc -b packages/passerelle && npm run build -w passerelle-site",
     "dev": "npm run build && node packages/passerelle/dist/cli.js dev",
     "start": "node packages/passerelle/dist/cli.js start",
-    "test": "npm run build && node --test \"packages/*/dist/**/*.test.js\" && npm test -w @nativia/passerelle-tokens",
+    "test": "npm run build && node --test \"packages/*/dist/**/*.test.js\" && npm test -w @nativia/passerelle-tokens && node --test tools/codegen/*.test.mjs",
+    "codegen": "node tools/codegen/generate.mjs",
     "lint": "biome check .",
     "format": "biome check --write .",
     "clean": "rm -rf packages/*/dist apps/*/dist"

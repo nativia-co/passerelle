@@ -3,9 +3,9 @@ name: Android SDK
 on:
   push:
     branches: [main]
-    paths: ['sdk/android/**', '.github/workflows/android.yml']
+    paths: ['design/**', 'sdk/android/**', '.github/workflows/android.yml']
   pull_request:
-    paths: ['sdk/android/**', '.github/workflows/android.yml']
+    paths: ['design/**', 'sdk/android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:

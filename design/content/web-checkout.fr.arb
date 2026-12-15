@@ -1,0 +1,34 @@
+{
+  "@@locale": "fr",
+  "@@x-description": "Customer copy of the web checkout (pas-checkout). French is the template. Edit here, then run node tools/codegen/generate.mjs. Placeholders use ICU syntax.",
+  "paying": "Paiement à",
+  "from": "Depuis",
+  "reference": "Référence",
+  "via": "Par",
+  "expiresIn": "Expire dans {time}",
+  "@expiresIn": {
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "4:59"
+      }
+    }
+  },
+  "resend": "Renvoyer la demande",
+  "neverPin": "Votre code secret se saisit uniquement sur votre téléphone, jamais sur une page web.",
+  "statusPending": "Validez le paiement sur votre téléphone.",
+  "statusUnconfirmed": "Nous attendons la confirmation de l'opérateur. Ne payez pas une seconde fois : le marchand sera prévenu dès qu'elle arrive.",
+  "statusSucceeded": "Paiement reçu. Vous pouvez fermer cette page.",
+  "statusFailed": "Le paiement n'a pas abouti. Aucun argent n'a été débité.",
+  "statusExpired": "La demande a expiré. Demandez-en une nouvelle au marchand.",
+  "crossingPending": "En attente du client",
+  "crossingUnconfirmed": "Confirmation en attente",
+  "crossingSucceeded": "Payé",
+  "crossingFailed": "Échec",
+  "crossingExpired": "Expiré",
+  "instructionsMtnMomo": "Une demande MoMo arrive sur votre téléphone. Validez-la avec votre code secret MoMo.",
+  "instructionsOrangeMoney": "Terminez le paiement sur la page Orange Money qui s’est ouverte, en suivant ses étapes.",
+  "instructionsWave": "Ouvrez l’application Wave pour valider, ou scannez le code affiché par Wave.",
+  "instructionsMpesa": "Une fenêtre M-Pesa s’affiche sur votre téléphone. Saisissez-y votre code M-Pesa.",
+  "instructionsDefault": "Une demande de paiement arrive sur votre téléphone. Validez-la sur le téléphone."
+}

@@ -1,27 +1,6 @@
-/// The mobile money operators Passerelle knows. [id] is the value used by the API.
-enum Operator {
-  mtnMomo('mtn_momo', 'MTN MoMo', 0xFFFFCC00),
-  orangeMoney('orange_money', 'Orange Money', 0xFFFF7900),
-  wave('wave', 'Wave', 0xFF1DC8FF),
-  mpesa('mpesa', 'M-Pesa', 0xFF4CAF50),
-  airtelMoney('airtel_money', 'Airtel Money', 0xFFE40000),
-  moovMoney('moov_money', 'Moov Money', 0xFF0066B3);
+import 'operator.g.dart';
 
-  const Operator(this.id, this.displayName, this.color);
-
-  final String id;
-  final String displayName;
-
-  /// The operator's brand colour, used by the neutral mark.
-  final int color;
-
-  static Operator? fromId(String? id) {
-    for (final op in values) {
-      if (op.id == id) return op;
-    }
-    return null;
-  }
-}
+export 'operator.g.dart';
 
 /// Lifecycle of a payment. Only [pending] can still change.
 enum PaymentStatus {

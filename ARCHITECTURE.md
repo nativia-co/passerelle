@@ -48,6 +48,10 @@ Test-only behaviour stays out of the engine. The webhook scenarios (duplicate, l
 - No page ever asks for a mobile money PIN. The PIN is typed on the phone, in the operator's own prompt.
 - The developer dashboard receives the test key and is served by `passerelle dev` only, never by `passerelle start`.
 
+## One source, every platform
+
+Customer copy, the operator list, the checkout states and the design tokens are written once and generated into the server, the Web Components and each SDK ([ADR 0011](docs/adr/0011-shared-contracts.md)). Sources live in [design/](design/README.md) and [spec/](spec); `npm run codegen` rewrites the generated files and CI fails when they are out of date.
+
 ## Interface: tokens, then components, then pages
 
 ```

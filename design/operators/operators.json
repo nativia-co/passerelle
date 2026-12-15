@@ -1,0 +1,11 @@
+{
+  "$description": "The mobile money operators Passerelle knows, in display order. One source for the server, the web components and every SDK: edit here, then run node tools/codegen/generate.mjs. `id` is the API value; `color` points to a design token; `kotlin` and `dart` are the enum case names.",
+  "operators": [
+    { "id": "mtn_momo", "name": "MTN MoMo", "color": "{color.operator.mtn-momo}", "kotlin": "MtnMomo", "dart": "mtnMomo" },
+    { "id": "orange_money", "name": "Orange Money", "color": "{color.operator.orange-money}", "kotlin": "OrangeMoney", "dart": "orangeMoney" },
+    { "id": "wave", "name": "Wave", "color": "{color.operator.wave}", "kotlin": "Wave", "dart": "wave" },
+    { "id": "mpesa", "name": "M-Pesa", "color": "{color.operator.mpesa}", "kotlin": "Mpesa", "dart": "mpesa" },
+    { "id": "airtel_money", "name": "Airtel Money", "color": "{color.operator.airtel-money}", "kotlin": "AirtelMoney", "dart": "airtelMoney" },
+    { "id": "moov_money", "name": "Moov Money", "color": "{color.operator.moov-money}", "kotlin": "MoovMoney", "dart": "moovMoney" }
+  ]
+}

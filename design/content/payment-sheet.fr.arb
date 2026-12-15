@@ -1,0 +1,97 @@
+{
+  "@@locale": "fr",
+  "@@x-description": "Customer copy of the native payment sheet (Android, Flutter, iOS). French is the template. Edit here, then run node tools/codegen/generate.mjs. Placeholders use ICU syntax. x-android overrides the Android resource name; x-platforms limits a message to some SDKs.",
+  "paying": "Paiement à",
+  "payWith": "Payer avec",
+  "@payWith": {
+    "x-android": "pas_operator"
+  },
+  "phoneLabel": "Numéro mobile money",
+  "@phoneLabel": {
+    "x-android": "pas_phone"
+  },
+  "phoneHint": "Le numéro qui recevra la demande",
+  "phoneAccessibility": "Numéro mobile money, indicatif +{callingCode}",
+  "@phoneAccessibility": {
+    "placeholders": {
+      "callingCode": {
+        "type": "String"
+      }
+    },
+    "x-platforms": [
+      "flutter"
+    ]
+  },
+  "pay": "Payer {total}",
+  "@pay": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "sending": "Envoi de la demande…",
+  "cancel": "Annuler",
+  "close": "Fermer",
+  "retry": "Réessayer",
+  "checkAgain": "J’ai validé",
+  "openOperator": "Ouvrir {operator}",
+  "@openOperator": {
+    "placeholders": {
+      "operator": {
+        "type": "String"
+      }
+    }
+  },
+  "expiresIn": "Expire dans {time}",
+  "@expiresIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "offline": "La connexion est lente. On continue de vérifier.",
+  "neverPin": "Votre code secret se saisit uniquement sur votre téléphone, jamais dans cette application.",
+  "errorGeneric": "La demande n’a pas pu partir. Vérifiez le numéro et réessayez.",
+  "statusPending": "Validez le paiement sur votre téléphone",
+  "statusSucceeded": "Paiement reçu",
+  "statusFailed": "Le paiement n’a pas abouti",
+  "statusExpired": "La demande a expiré",
+  "detailSucceeded": "Vous pouvez fermer cet écran. Un reçu arrive.",
+  "detailFailed": "Aucun argent n’a été débité. Vous pouvez réessayer.",
+  "detailExpired": "Aucun argent n’a été débité. Envoyez une nouvelle demande quand vous êtes prêt.",
+  "failureInsufficientFunds": "Le solde est insuffisant.",
+  "failureRejectedByUser": "Le paiement a été refusé sur le téléphone.",
+  "failureInvalidAccount": "Ce numéro n’a pas de compte mobile money.",
+  "failureLimitExceeded": "Un plafond journalier ou par paiement est atteint.",
+  "instructionsMtnMomo": "Une demande MoMo arrive sur le {phone}. Validez-la avec votre code secret MoMo.",
+  "@instructionsMtnMomo": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "instructionsOrangeMoney": "Terminez le paiement sur la page Orange Money, en suivant ses étapes.",
+  "instructionsWave": "Ouvrez l’application Wave pour valider le paiement.",
+  "instructionsMpesa": "Une fenêtre M-Pesa s’affiche sur le {phone}. Saisissez-y votre code M-Pesa.",
+  "@instructionsMpesa": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "instructionsDefault": "Une demande de paiement arrive sur le {phone}. Validez-la sur le téléphone.",
+  "@instructionsDefault": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "reference": "Référence",
+  "summaryOperator": "Opérateur",
+  "summaryNumber": "Numéro"
+}

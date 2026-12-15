@@ -19,6 +19,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - name: Generated files match design/ (ADR 0011)
+        run: node tools/codegen/generate.mjs --check
       - run: npm test
       - name: Lint the OpenAPI spec
         run: npx --yes @redocly/cli@2.93.0 lint spec/openapi.yaml

@@ -16,4 +16,4 @@ Only DTOs are generated for SDKs; their public, idiomatic API stays hand written
 
 **Consequences.** One generator to maintain under `tools/codegen`. The token script either gains outputs or moves to Style Dictionary, as [0004](0004-design-tokens.md) planned once outputs multiply. Files move gradually; no big bang. CI jobs run per path, so an Android contributor does not run Flutter.
 
-**Status.** Accepted.
+**Status.** Accepted. Implemented for copy, operators and checkout states ([design/](../../design/README.md), `tools/codegen`); tokens already had their generator. Swift copy follows when the iOS SDK lands.

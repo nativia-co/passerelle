@@ -2,21 +2,6 @@ package co.nativia.passerelle
 
 import androidx.compose.runtime.Immutable
 
-/** The mobile money operators Passerelle knows. `id` is the value used by the API. */
-public enum class Operator(public val id: String, public val displayName: String, internal val color: Long) {
-    MtnMomo("mtn_momo", "MTN MoMo", 0xFFFFCC00),
-    OrangeMoney("orange_money", "Orange Money", 0xFFFF7900),
-    Wave("wave", "Wave", 0xFF1DC8FF),
-    Mpesa("mpesa", "M-Pesa", 0xFF4CAF50),
-    AirtelMoney("airtel_money", "Airtel Money", 0xFFE40000),
-    MoovMoney("moov_money", "Moov Money", 0xFF0066B3),
-    ;
-
-    public companion object {
-        public fun fromId(id: String): Operator? = entries.firstOrNull { it.id == id }
-    }
-}
-
 /** Lifecycle of a payment. Only [Pending] can still change. */
 public enum class PaymentStatus(public val id: String) {
     Pending("pending"),
