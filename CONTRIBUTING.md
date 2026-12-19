@@ -49,6 +49,7 @@ packages/dashboard/    simulator dashboard and customer page
 apps/site/             the website (GitHub Pages)
 spec/openapi.yaml      the Open Mobile Money API contract
 docs/adr/              architecture decision records
+rfcs/                  proposals that change the public API, discussed before any code
 docs/design/           design rules, including the anti-slop list
 ```
 
@@ -56,7 +57,7 @@ Tests live next to the code they test (`*.test.ts`) and run with `node:test`.
 
 ## Pull requests
 
-1. Open an issue first for large changes, so we agree on the approach.
+1. Open an issue first for large changes, so we agree on the approach. A change to the public API (a route, an error type, a webhook event, the `Connector` contract) also needs an [RFC](rfcs/README.md).
 2. Keep pull requests focused: one connector or one fix at a time.
 3. Start the title with the kind of change and the part it touches ([Conventional Commits](https://www.conventionalcommits.org)): `feat(core): add Kenya phone prefixes`, `fix(connectors): ...`, `docs(mpesa): ...`. Also `test`, `ci`, `refactor` and `chore`.
 4. Add tests. Connectors are tested with a mocked `fetch`, never with real credentials.
