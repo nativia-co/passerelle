@@ -1,13 +1,14 @@
 # RFC 0001: Scoped API keys and a spending limit on payouts and refunds
 
-**Status:** in discussion · **Issue:** [#82](https://github.com/nativia-co/passerelle/issues/82) · **Comments until:** 2027-01-02
+**Status:** in discussion · **Issue:** [#82](https://github.com/nativia-co/passerelle/issues/82) · **Comments until:** 2027-01-02 · **Revised:** 2026-12-21, after the review in [#87](https://github.com/nativia-co/passerelle/pull/87)
 
 ## Summary
 
-Two additions, both optional and off by default:
+Three additions, all optional and off by default:
 
-1. **Scoped API keys.** Besides `PASSERELLE_API_KEY`, which keeps every right, a server can accept more keys, each limited to `payments`, `payouts` or `refunds`. A key used outside its scopes gets `403 permission_error`.
-2. **A daily spending limit** on money leaving the account (payouts and refunds together), per currency, with an optional maximum per transaction. A request over the limit fails with `403 spending_limit_exceeded` before the operator is called, and `GET /v1/limits` says what is left.
+1. **Scoped API keys.** Besides the full key, which keeps every right, a server can accept more keys, each limited to `payments`, `payouts` or `refunds`. A key used outside its scopes gets `403 permission_error`. Every transaction records the name of the key that created it.
+2. **A daily spending limit** on money leaving the account (payouts and refunds together), per currency, with an optional maximum per transaction. A request over it fails before the operator is called, with `spending_limit_exceeded`, and `GET /v1/limits` says what is left.
+3. **A limit per key**, on top of the account's, so that one key cannot spend the budget of the others.
 
 ## Motivation
 
@@ -24,129 +25,190 @@ More and more payments will be started by AI agents rather than by apps. A guard
 
 ### 1. Scopes
 
-| Scope | What the key can do |
+| Scope | Routes |
 | --- | --- |
 | `payments` | `POST /v1/payments`, `GET /v1/payments`, `GET /v1/payments/{id}`, `GET /v1/payments/{id}/transitions`, `POST /v1/payments/{id}/refresh` |
 | `payouts` | the same five routes under `/v1/payouts` |
 | `refunds` | `POST /v1/payments/{id}/refunds`, `GET /v1/payments/{id}/refunds`, `GET /v1/refunds`, `GET /v1/refunds/{id}`, `GET /v1/refunds/{id}/transitions`, `POST /v1/refunds/{id}/refresh` |
+| any key | `GET /v1/operators` |
+| `payouts` or `refunds` | `GET /v1/limits` (what it shows: section 6) |
 
-- A key reads only what its scopes cover: a `payments` key cannot list payouts, which carry phone numbers.
-- Every key can call `GET /v1/operators`. `GET /v1/limits` needs `payouts` or `refunds`.
-- Public routes (`/health`, `/v1/checkout/{id}`) need no key, as today. The simulator's own routes (development only) accept any valid key.
-- Refunds are a scope of their own, apart from payouts: a support team can be allowed to refund a customer without being able to send money to any number.
+- **The code holds this table, route by route.** No prefix matching: refunds live under `/v1/payments/{id}/refunds`, and a `payments` key must not reach them. A route missing from the table is refused to every key but the full one, and a test fails when a route of `spec/openapi.yaml` has no scope.
+- A key reads only what its scopes cover: a `payments` key cannot list payouts or refunds, which carry phone numbers.
+- `POST …/refresh` asks the operator, so it counts as a write. It belongs to the scope of its resource.
+- Public routes (`/health`, `/v1/checkout/{id}`) need no key, as today. The simulator's routes exist only in development, and a test checks that `passerelle start` does not register them.
+- Refunds are a scope of their own: a refund is bounded by a payment received before, a payout is not, and a support team can be allowed to refund without being able to send money to any number.
 
 ### 2. Declaring keys
 
-`PASSERELLE_API_KEY` keeps working and keeps every scope: nothing changes for existing servers.
+**The full key.** `PASSERELLE_API_KEY` keeps working and keeps every scope: nothing changes for existing servers. `PASSERELLE_API_KEY_SHA256` declares the same key by its hash instead. Its name is `default`.
 
-More keys are declared in `PASSERELLE_API_KEYS`, a JSON array. The configuration holds the SHA-256 of each key, never the key itself, so a leaked configuration file or environment dump does not leak a usable key:
+**Scoped keys** are declared in `PASSERELLE_API_KEYS`, a JSON array, or in a file named by `PASSERELLE_API_KEYS_FILE` (easier with secret managers and Docker secrets). The configuration holds the SHA-256 of each key, never the key itself, so a leaked configuration file or environment dump does not leak a usable key:
 
 ```json
 [
   { "name": "shop-agent", "key_sha256": "9f2c…", "scopes": ["payments"] },
+  { "name": "payout-agent", "key_sha256": "77d0…", "scopes": ["payouts"],
+    "limits": { "XOF": { "daily": 50000, "per_transaction": 20000 } } },
   { "name": "support", "key_sha256": "4b1a…", "scopes": ["payments", "refunds"] }
 ]
 ```
 
-- `name` is unique, appears in the server's logs and in error messages, and is never secret.
-- `passerelle keys new --name shop-agent --scopes payments` prints a new random key (`sk_live_` and 36 hexadecimal characters, shown once) and the line to paste into `PASSERELLE_API_KEYS`.
+- `name` is unique, appears in logs and on transactions, and is never secret.
+- `passerelle keys new --name shop-agent --scopes payments` prints a new random key (`sk_live_` and 36 hexadecimal characters, shown once) and the line to paste.
 - The server hashes the key it receives and compares it with every declared hash in constant time.
-- `passerelle start` needs at least one of `PASSERELLE_API_KEY` and `PASSERELLE_API_KEYS`.
+- `passerelle start` needs at least one key. It warns at startup when a key that can move money out (the full key, or one with `payouts` or `refunds`) has no limit at all.
 
-Keys live in the configuration, not in the database: there is no API or screen to manage them in this RFC (see Alternatives).
+Keys live in the configuration, not in the database: there is no API or screen to manage them in this RFC (see Alternatives). Adding or revoking a key is a configuration change and a restart.
 
-### 3. The spending limit
+### 3. The key on every transaction
+
+Payments, payouts and refunds get a new field, `api_key_name`: the name of the key that created them (`default` for the full key, `null` for transactions created before this change). It is in API responses and in webhooks. It cannot be filled in after the fact, and it is the first thing needed after an incident.
+
+### 4. The spending limit
 
 Declared per currency in `PASSERELLE_LIMITS`, amounts in the smallest unit of the currency, like every amount in the API:
 
 ```json
-{ "XOF": { "daily": 500000, "per_transaction": 100000 }, "KES": { "daily": 200000 } }
+{
+  "XOF": { "daily": 500000, "per_transaction": 100000, "timezone": "Africa/Dakar" },
+  "KES": { "daily": 200000, "timezone": "Africa/Nairobi" },
+  "GHS": {}
+}
 ```
 
 - **What counts**: payouts and refunds, together. Payments do not count.
-- **The period** is the calendar day in `PASSERELLE_LIMITS_TIMEZONE` (an IANA name such as `Africa/Dakar`, default `UTC`). A calendar day is easy to read in a dashboard, matches how operators cap their own accounts, and can be reserved atomically with one counter per day.
-- **Scope**: per account ([ADR 0015](../docs/adr/0015-account-everywhere.md)), so one limit for a single-merchant server. A currency that is not listed has no limit, as today.
+- **Per account** ([ADR 0015](../docs/adr/0015-account-everywhere.md)), and also **per key** when the key declares `limits` (same format). A request must fit both.
+- **The period** is the calendar day in the currency's `timezone` (an IANA name). Without one, the day is UTC, and the server warns at startup.
 - **`per_transaction`**, when set, refuses any single payout or refund above it.
+- **No silent gaps.** Once `PASSERELLE_LIMITS` is set, a payout or refund in a currency it does not list is refused. A currency listed without `daily` (`"GHS": {}` above) has no daily limit, on purpose. The server warns at startup for every currency a configured operator uses that the list leaves out. Without `PASSERELLE_LIMITS`, nothing is limited, as today.
+- **Around midnight**, a calendar day lets a key spend its limit at 23:59 and again at 00:00: **over any 24 hours, up to twice the daily limit can leave**. This is the price of a limit that reads like the operators' own ("500,000 a day") and of orphans that clean themselves up (section 5). A limit per key keeps that double small for the keys most exposed.
+- **Changing a limit** takes effect at the next restart. Lowering it below what is already used today refuses new requests and undoes nothing.
 
-How it is enforced, on the same model as refunds, which are already reserved against their payment (`amount_refunded`) before the operator is called:
+### 5. Reservations
 
-1. Before calling the operator, the engine **reserves** the amount on the counter of (account, currency, day). The store does it atomically: the reservation fails if it would go over `daily`. Two concurrent requests, even on two servers sharing one PostgreSQL database, can never both get past the limit.
-2. If the operator call fails, or the transaction ends `failed` or `expired`, the amount is **released**.
-3. A `succeeded` transaction keeps its amount. So does an `unconfirmed` one: the money may have moved, so it counts until the operator says otherwise.
-4. The day is the creation day of the transaction, so a payout started at 23:59 and settled after midnight is released from the right counter.
+On the same model as refunds, which are already reserved against their payment (`amount_refunded`) before the operator is called, but with one row per reservation rather than a bare counter, so that releasing twice is impossible and every amount used can be traced:
 
-Over the limit, the request fails before the operator is called:
+```text
+spend_reservations (transaction_id PK, account_id, api_key_name, currency, day, amount, state, updated_at)
+  state: reserved -> committed | released
+spend_totals (account_id, api_key_name, currency, day, used)   -- api_key_name '' for the account
+```
+
+1. **Reserve**, before the operator is called. In one database transaction: insert the reservation, and add the amount to the account's total and to the key's total, each only if it stays within its limit. If either would go over, nothing is written. Two requests at once, even on two servers sharing one PostgreSQL database, can never both get past a limit. The transaction id already exists at this point.
+2. **Release** only on a definite no: the operator refused the request, or the transaction ended `failed` or `expired`. The row goes from `reserved` to `released` and the totals go down, in one database transaction; a second release changes nothing.
+3. **Commit** when the transaction ends `succeeded`.
+4. **No answer is not a no.** A timeout after the request was sent may hide a transfer that went through: the transaction becomes `unconfirmed` (ADR 0014) and its amount stays counted until the operator settles it.
+5. **Orphans.** If the process stops between the reservation and the operator call, the reservation stays counted until its day ends, then no longer matters. It errs on the safe side, and needs no cleanup job.
+6. **Idempotency.** A retry with the same `Idempotency-Key` replays the first result and reserves nothing. A refused request is not stored under its key (errors never are), so the same request works again after the reset.
+
+All payouts and refunds of one account and currency update the same total row. That is fine at today's volumes; the pull request that adds it comes with a benchmark.
+
+### 6. Errors and `GET /v1/limits`
+
+**Missing scope:**
 
 ```http
 HTTP/1.1 403 Forbidden
 
+{ "error": { "type": "permission_error", "required_scope": "refunds",
+  "message": "The key \"shop-agent\" cannot create refunds: it needs the refunds scope." } }
+```
+
+**Over a limit:** `429 Too Many Requests` with `Retry-After` for a daily limit, since waiting helps; `400 Bad Request` for `per_transaction`, since it does not, like the other amounts Passerelle refuses. The fields an agent needs are structured, not only in the message:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 3412
+
 {
   "error": {
     "type": "spending_limit_exceeded",
-    "message": "This payout would take today's XOF outflow to 520000, over the daily limit of 500000. 30000 is left until 2026-12-21T00:00:00Z.",
-    "param": "amount"
+    "message": "This payout is over the account's XOF daily limit. It resets at 2026-12-22T00:00:00Z.",
+    "param": "amount",
+    "limit": { "applies_to": "account", "period": "day", "currency": "XOF",
+      "amount": 500000, "remaining": 30000, "resets_at": "2026-12-22T00:00:00Z" }
   }
 }
 ```
 
-The same type is used for `per_transaction`, with its own message. It is not `limit_exceeded`, which is already a failure code: the operator's own limit on the customer's wallet, such as MTN MoMo's `PAYER_LIMIT_REACHED`.
+- `applies_to` is `account` or `key`, `period` is `day` or `transaction`.
+- **No leak through the error.** The account's `amount` and `remaining` show how much left today in total. They are given only to a key that may see every outflow: the full key, or a key with both `payouts` and `refunds`. Other keys get the type, the currency, `resets_at`, and the figures of their own key limit.
+- It is not `limit_exceeded`, which is already a failure code: the operator's own limit on the customer's wallet, such as MTN MoMo's `PAYER_LIMIT_REACHED`.
 
-`GET /v1/limits` lets a client or an agent check before asking:
+**`GET /v1/limits`** lets a client or an agent check before asking, with the same visibility rule:
 
 ```json
 {
   "object": "list",
   "data": [
-    {
-      "object": "limit",
-      "currency": "XOF",
-      "daily": 500000,
-      "per_transaction": 100000,
-      "used_today": 120000,
-      "remaining_today": 380000,
-      "resets_at": "2026-12-21T00:00:00Z"
-    }
+    { "object": "limit", "applies_to": "key", "currency": "XOF", "daily": 50000,
+      "per_transaction": 20000, "used_today": 12000, "remaining_today": 38000,
+      "resets_at": "2026-12-22T00:00:00Z" }
   ]
 }
 ```
 
 `used_today` includes amounts still in flight and `unconfirmed` ones.
 
-### 4. Inside Passerelle
+### 7. Inside Passerelle
 
-- `Store` gets two methods, `reserveSpend(account, currency, day, amount, limit)` (atomic, returns `false` over the limit) and `releaseSpend(account, currency, day, amount)`, in the memory, SQLite (with a schema migration) and PostgreSQL stores, and in the store contract suite.
-- The engine reserves in `initiate` (payouts) and `initiateRefund`, and releases where a refund already gives its amount back to its payment.
+- `Store` gets `reserveSpend(reservation, limits)` (atomic, refuses over a limit) and `settleSpend(transactionId, 'committed' | 'released')` (idempotent), in the memory, SQLite (with a schema migration) and PostgreSQL stores. The store contract suite tests concurrent reservations, a double release and an orphan.
+- The engine reserves in `initiate` (payouts) and `initiateRefund`, and settles where a refund already gives its amount back to its payment.
 - `ApiErrorType` gets `permission_error` and `spending_limit_exceeded`, in the code and in `spec/openapi.yaml`.
+
+## Emergencies
+
+- **A key leaked:** remove its line and restart. Its transactions carry its name, to find what it did.
+- **A limit too low for a legitimate payout or refund:** raise it and restart; lower it again afterwards. A restart takes seconds and loses nothing: open transactions are resumed from the store.
+- **An `unconfirmed` amount blocking the day:** `POST …/refresh` asks the operator again; the `*.unconfirmed` webhook is the alert. If the operator never answers, raise the limit for the day. An audited way to settle a transaction by hand belongs with reconciliation, proposed separately.
 
 ## Compatibility
 
-Additions only, within `/v1` ([ADR 0012](../docs/adr/0012-versioning-and-stability.md)): two error types, one route, three environment variables, one CLI command. A server that sets none of them behaves exactly as today. The SDKs already keep an error type they do not know as text, so older SDK versions keep working; new versions add both types (the Java client's `ErrorCategory`, for instance). The mobile SDKs talk to the merchant's backend, not to Passerelle, and are not concerned.
+Additions only, within `/v1` ([ADR 0012](../docs/adr/0012-versioning-and-stability.md)): two error types, one route, one field on transactions, four environment variables, one CLI command. A server that sets none of them behaves exactly as today. The SDKs already keep an error type they do not know as text, so older SDK versions keep working; new versions add both types and the `api_key_name` field (the Java client's `ErrorCategory`, for instance). The mobile SDKs talk to the merchant's backend, not to Passerelle, and are not concerned.
 
-## Security
+## Threats
 
-- Give an AI agent, or any code that only collects, a `payments` key. It then cannot move money out, whatever it is told.
-- The limit caps what a full key can lose in a day. It does not replace keeping keys secret, rotating a leaked key, or watching webhooks.
-- Keys are stored as hashes. Their names may appear in logs; the keys never do.
-- The development dashboard keeps using the full development key, and stays development only.
+**Covered:**
+
+- A scoped key that leaked: it can do only what its scopes allow, within its own limit.
+- The full key that leaked: the account's limits cap what leaves in a day (up to twice around midnight).
+- An agent manipulated by prompt injection: same as its key.
+
+**Not covered:**
+
+- Someone who can read or change the server's configuration, its database, or its process.
+- Someone who holds the operator credentials: they can call the operator directly, without Passerelle.
+- A `payments` key that starts collections to any number: no money leaves, but it can annoy people and cost fees. Rate limiting is a separate topic.
+- Payouts to a single number controlled by an attacker, within the limit: see Later.
+
+Keys are stored as hashes. Their names appear in logs; the keys never do. The development dashboard keeps using the full development key, and stays development only.
 
 ## Alternatives
 
 - **Keys in the database, with an API and a dashboard screen to manage them.** More convenient, but the API to manage keys needs its own authentication and roles first. The configuration is enough to start, and the hashed format moves to a database table unchanged.
-- **A limit per key**, as well as per account. Scopes already take money movements away from the keys that should not have them. It can be added later without breaking anything.
-- **A rolling 24 hours.** Fairer at midnight, but it needs the sum of a moving window under a lock, in three stores. A calendar day is one counter.
-- **Rate limiting** (requests per second). A different concern: it protects the server, not the money. It can come separately.
+- **A sliding window** (a leaky bucket: one row per account and currency, a level that drains over time). It removes the double at midnight with the same atomicity. Not chosen: "remaining" becomes harder to read for a merchant, operators cap by calendar day, and orphans would need a cleanup job. A limit per key covers the most exposed case.
+- **Separate limits for payouts and refunds.** One shared limit is simpler to set; sub-limits can be added later without breaking anything.
+- **Rate limiting** (requests per second). It protects the server, not the money.
 
-## Open questions
+## Later
 
-1. Should every transaction record the `name` of the key that created it, for audit? It would be a new field on transactions.
-2. Is `UTC` the right default time zone, or should Passerelle refuse limits without an explicit time zone?
-3. Should `unconfirmed` amounts stay counted until they settle, as proposed, even if it blocks payouts for the rest of the day?
-4. Are three scopes right, or should `refunds` stay inside `payouts` as first suggested in #82?
-5. Would you set one limit for payouts and refunds together, as proposed, or one for each?
+Each of these can be added without breaking anything:
+
+- Read-only scopes (`payments:read`…), for a dashboard or an analytics job.
+- An allowlist of recipients (numbers or prefixes) per key, a limit per recipient, a maximum number of payouts per hour. An allowlist would keep to one narrow rule rather than a policy language, like the precedent pointed out in review, Tempo's [TIP-1011](https://docs.tempo.xyz/docs/protocol/tips/tip-1011).
+- `not_before` and `expires_at` per key, and reloading keys without a restart.
+- Sub-limits per kind (payouts, refunds).
+
+## Still open
+
+1. Should read-only scopes come now rather than later?
+2. Are separate sub-limits for payouts and refunds needed from the start?
+3. `429` for a daily limit: does any client you know retry `429` too eagerly, or not at all?
 
 ## Rollout
 
 1. This RFC: comments until the date above, then a decision recorded here.
-2. One pull request for scoped keys: server, CLI (`keys new`), spec, docs, tests.
-3. One pull request for the limit: store port, three stores and the contract suite, engine, `GET /v1/limits`, spec, docs, tests that concurrent payouts never go over the limit.
-4. SDK updates for the two error types, then release 0.6.0.
+2. One pull request for scoped keys: the route table and its test against the spec, `PASSERELLE_API_KEYS`, `PASSERELLE_API_KEYS_FILE`, `PASSERELLE_API_KEY_SHA256`, `api_key_name`, `passerelle keys new`, the test that simulator routes are absent from `passerelle start`, docs.
+3. One pull request for limits: the store methods in three stores and the contract suite, the engine, `GET /v1/limits`, the errors, startup warnings, a benchmark, docs.
+4. SDK updates for the new error types and field, then release 0.6.0.
