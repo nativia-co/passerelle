@@ -82,7 +82,7 @@ Declared per currency in `PASSERELLE_LIMITS`, amounts in the smallest unit of th
 - **The period** is the calendar day in the currency's `timezone` (an IANA name). Without one, the day is UTC, and the server warns at startup.
 - **`per_transaction`**, when set, refuses any single payout or refund above it.
 - **No silent gaps.** Once `PASSERELLE_LIMITS` is set, a payout or refund in a currency it does not list is refused. A currency listed without `daily` (`"GHS": {}` above) has no daily limit, on purpose. The server warns at startup for every currency a configured operator uses that the list leaves out. Without `PASSERELLE_LIMITS`, nothing is limited, as today.
-- **Around midnight**, a calendar day lets a key spend its limit at 23:59 and again at 00:00: **over any 24 hours, up to twice the daily limit can leave**. This is the price of a limit that reads like the operators' own ("500,000 a day") and of orphans that clean themselves up (section 5). A limit per key keeps that double small for the keys most exposed.
+- **Around midnight**, a calendar day lets a key spend its limit at 23:59 and again at 00:00: **over any 24 hours, up to twice the daily limit can leave** (three times across a day shortened by a clock change, in a time zone that has them, such as `Africa/Casablanca`). This is the price of a limit with a fixed reset time that a merchant can read at a glance ("500,000 a day, back at midnight") and of orphans that clean themselves up (section 5). A limit per key keeps that double small for the keys most exposed.
 - **Changing a limit** takes effect at the next restart. Lowering it below what is already used today refuses new requests and undoes nothing.
 
 ### 5. Reservations
@@ -187,7 +187,7 @@ Keys are stored as hashes. Their names appear in logs; the keys never do. The de
 ## Alternatives
 
 - **Keys in the database, with an API and a dashboard screen to manage them.** More convenient, but the API to manage keys needs its own authentication and roles first. The configuration is enough to start, and the hashed format moves to a database table unchanged.
-- **A sliding window** (a leaky bucket: one row per account and currency, a level that drains over time). It removes the double at midnight with the same atomicity. Not chosen: "remaining" becomes harder to read for a merchant, operators cap by calendar day, and orphans would need a cleanup job. A limit per key covers the most exposed case.
+- **A sliding window** (a leaky bucket: one row per account and currency, a level that drains over time). It removes the double at midnight with the same atomicity. Not chosen: "remaining" becomes harder to read for a merchant, with no fixed time when the budget comes back, and orphans would need a cleanup job. Operators publish their limits per day (M-Pesa: KSh 500,000), but we have not found whether they count a calendar day or a sliding 24 hours: if you know, say so here. A limit per key covers the most exposed case.
 - **Separate limits for payouts and refunds.** One shared limit is simpler to set; sub-limits can be added later without breaking anything.
 - **Rate limiting** (requests per second). It protects the server, not the money.
 
