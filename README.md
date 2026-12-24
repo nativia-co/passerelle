@@ -62,6 +62,7 @@ That said, Passerelle is open source (Apache 2.0): you are free to build your ow
 - **Signed webhooks** (HMAC-SHA256, replay protection), sent again for 72 hours while your server does not answer `2xx`.
 - **Idempotency keys** on every write. The key and the transaction are saved before the operator is called, so a retried or doubled request returns the first transaction instead of creating a second one, even if the server stopped in between.
 - **Automatic status tracking**: Passerelle follows each transaction with backoff until it succeeds, fails or expires, and never emits two final events for it.
+- **Reconciliation (proposal under evaluation, not yet accepted)**: import official operator statements, match them against transactions and payment notifications, auto-resolve the safe status differences, and get a case queue with severity levels plus sealed, verifiable reports. See [docs/reconciliation.md](docs/reconciliation.md).
 - **Operator detection** from the phone number (Cameroon, Côte d'Ivoire and Kenya today, more countries welcome).
 - **A design system** of Web Components (`<pas-checkout>`, `<pas-amount>`...) that work in plain HTML, React, Vue, Angular and Svelte.
 - **No runtime dependency** on the server side, Node.js 22+, a single Docker image.
@@ -251,6 +252,14 @@ Refunds send money back to the payer. The body is optional: `amount` (defaults t
 
 Statuses: `pending` → `succeeded` | `failed` | `expired`. When the delay passes and the operator has not confirmed whether money moved, the transaction becomes `unconfirmed` instead of being guessed `expired`: do not deliver and do not cancel, Passerelle keeps asking the operator and sends the final event when it knows ([ADR 0014](docs/adr/0014-state-machine-v2.md)). `GET /v1/payments/{id}/transitions` gives the full history, with what caused each change. Every transaction carries an `account_id` (`acct_default` for a single merchant, [ADR 0015](docs/adr/0015-account-everywhere.md)). Failure codes: `insufficient_funds`, `rejected_by_user`, `invalid_account`, `limit_exceeded`, `operator_unavailable`, `operator_error`, `timeout`.
 
+### Reconciliation
+
+**Status: proposal under evaluation — not yet accepted by the project.**
+
+Polling stops after its window; an official operator statement fills the gap. `POST /v1/reconciliation/statements` imports a statement (MTN MoMo, Orange Money, Wave, M-Pesa, generic CSV/JSON or normalized entries), then `POST /v1/reconciliation/runs` compares it with internal transactions and received notifications and returns a sealed report. Discrepancies become cases with a severity: `pending`/`unconfirmed` corrections are applied automatically and atomically only when the statement carries an explicit, reliable identifier proof for the transaction; fuzzy/contextual matches, amount or final-status differences, duplicates and notification conflicts wait for a person (`GET /v1/reconciliation/cases`, `POST /v1/reconciliation/cases/{id}/resolve`). Critical and high open cases are the alerts at `GET /v1/reconciliation/alerts`.
+
+The `/reconciliation` page (served by `passerelle dev` and `passerelle start`) imports statement files, launches runs, verifies report digests, and acknowledges, resolves or dismisses cases with a mandatory reason. A scheduler run by both commands reconciles new statements periodically, claims each run once across processes, resumes expired leases and retries failed runs under `max_attempts`; set `PASSERELLE_RECONCILIATION_DISABLED=true` to turn it off. The policy lives in `@nativia/passerelle-reconciliation` (the contracts stay in core). The complete guide, format table, anomaly taxonomy and API flow are in [docs/reconciliation.md](docs/reconciliation.md), with the proposal in [ADR 0017](docs/adr/0017-reconciliation.md), the package boundary in [ADR 0018](docs/adr/0018-reconciliation-package.md), and the contract in [spec/reconciliation.openapi.yaml](spec/reconciliation.openapi.yaml).
+
 ### Webhooks
 
 Events: `payment.succeeded`, `payment.failed`, `payment.expired`, and the same for `payout.*` and `refund.*`. A `*.unconfirmed` event may come first. Passerelle never emits two final events for a transaction, but the same event can be delivered more than once, or missed: see below. Each request carries a `Passerelle-Signature: t=<timestamp>,v1=<hmac>` header. Verify it with the raw body:
@@ -425,6 +434,7 @@ Preview, Java 11 and newer, on [Maven Central](https://central.sonatype.com/arti
 | Package | Role |
 | --- | --- |
 | [`packages/core`](packages/core) | Domain, ports and the engine. No I/O of its own |
+| [`packages/reconciliation`](packages/reconciliation) | Proposed reconciliation policy: matcher, statement formats, sealed reports, scheduler (depends on core) |
 | [`packages/connectors`](packages/connectors) | MTN MoMo, Orange Money, Wave, M-Pesa, Flutterwave and Paystack adapters |
 | [`packages/simulator`](packages/simulator) | Offline operators, scenarios, test helpers |
 | [`packages/server`](packages/server) | HTTP API and signed webhook delivery |
@@ -447,6 +457,7 @@ Why it is split this way: [ARCHITECTURE.md](ARCHITECTURE.md) and the decision re
 ## Roadmap
 
 - [x] Core engine: routing, idempotency, status tracking, signed webhooks with retries
+- [ ] Payment reconciliation (proposal under evaluation, not yet accepted): operator statements, notifications, case queue, sealed reports and scheduled runs
 - [x] Local simulator with 14 scenarios, including lost answers, outages and late webhooks and a dashboard
 - [x] Collections for MTN MoMo, Orange Money, Wave and M-Pesa (experimental)
 - [x] Flutterwave mobile money, the first aggregator connector (experimental)

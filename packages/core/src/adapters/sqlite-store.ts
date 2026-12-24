@@ -1,9 +1,32 @@
 import { DatabaseSync } from 'node:sqlite';
+import {
+  emptyReconciliationSummary,
+  type ReconciliationAuditEvent,
+  type ReconciliationCase,
+  type ReconciliationMatch,
+  type ReconciliationNotification,
+  type ReconciliationReport,
+  type ReconciliationRun,
+  type ReconciliationStatement,
+  type StatementEntry,
+} from '../domain/reconciliation.js';
 import { DEFAULT_ACCOUNT, givesBack, type Transaction, type TransactionStatus, type Transition } from '../domain/transaction.js';
-import { type Announcement, DELIVERY_LEASE_MS, DELIVERY_TOO_FAR_MS, type Delivery, type IdempotencyClaim, type SendingOutcome, type Store } from '../ports/store.js';
+import { DELIVERY_LEASE_MS, DELIVERY_TOO_FAR_MS, type Announcement, type Delivery, type IdempotencyClaim, type SendingOutcome, type Store } from '../ports/store.js';
+import type {
+  ClaimRunResult,
+  ReconciliationAuditFilter,
+  ReconciliationCaseFilter,
+  ReconciliationCommit,
+  ReconciliationNotificationFilter,
+  ReconciliationReportFilter,
+  ReconciliationRunFilter,
+  ReconciliationStatementFilter,
+  ReconciliationStore,
+  ReconciliationTransactionQuery,
+} from '../ports/reconciliation-store.js';
 
 /** Schema version written in `PRAGMA user_version`. Each step of `MIGRATIONS` moves it up by one. */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 export interface SqliteStoreOptions {
   /** How long a write waits for another process holding the lock, in milliseconds. Default 5000. */
@@ -18,7 +41,7 @@ export interface SqliteStoreOptions {
  *
  * Older files are migrated in place when opened (see `MIGRATIONS`).
  */
-export class SqliteStore implements Store {
+export class SqliteStore implements Store, ReconciliationStore {
   private readonly db: DatabaseSync;
 
   constructor(path: string, options: SqliteStoreOptions = {}) {
@@ -194,6 +217,409 @@ export class SqliteStore implements Store {
     return rows.map((r) => parse(r.data));
   }
 
+  // ---------------------------------------------------------------- reconciliation
+
+  async listTransactionsForReconciliation(query: ReconciliationTransactionQuery): Promise<Transaction[]> {
+    const rows = this.db
+      .prepare("SELECT data FROM transactions WHERE account_id = ? AND json_extract(data, '$.operator') = ? ORDER BY id DESC")
+      .all(query.account, query.operator) as { data: string }[];
+    return rows.map((r) => parse(r.data));
+  }
+
+  async saveStatement(statement: ReconciliationStatement, entries: StatementEntry[]): Promise<void> {
+    this.atomic(() => {
+      this.db
+        .prepare(
+          `INSERT INTO reconciliation_statements (id, account_id, operator, sha256, data) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, operator = excluded.operator,
+             sha256 = excluded.sha256, data = excluded.data`,
+        )
+        .run(statement.id, statement.account_id, statement.operator, statement.sha256, JSON.stringify(statement));
+      this.db.prepare('DELETE FROM reconciliation_entries WHERE statement_id = ?').run(statement.id);
+      const insert = this.db.prepare(
+        'INSERT INTO reconciliation_entries (id, statement_id, account_id, operator, data) VALUES (?, ?, ?, ?, ?)',
+      );
+      for (const entry of entries)
+        insert.run(entry.id, entry.statement_id, entry.account_id, entry.operator, JSON.stringify(entry));
+      return true;
+    });
+  }
+
+  async findStatementByDigest(account: string, sha256: string): Promise<ReconciliationStatement | null> {
+    const row = this.db
+      .prepare('SELECT data FROM reconciliation_statements WHERE account_id = ? AND sha256 = ? ORDER BY id DESC LIMIT 1')
+      .get(account, sha256) as { data: string } | undefined;
+    return row ? (JSON.parse(row.data) as ReconciliationStatement) : null;
+  }
+
+  async getStatement(account: string, id: string): Promise<ReconciliationStatement | null> {
+    const row = this.db
+      .prepare('SELECT data FROM reconciliation_statements WHERE account_id = ? AND id = ?')
+      .get(account, id) as { data: string } | undefined;
+    return row ? (JSON.parse(row.data) as ReconciliationStatement) : null;
+  }
+
+  async listStatements(account: string, filter: ReconciliationStatementFilter = {}): Promise<ReconciliationStatement[]> {
+    const where = ['account_id = ?'];
+    const params: (string | number)[] = [account];
+    if (filter.operator) {
+      where.push('operator = ?');
+      params.push(filter.operator);
+    }
+    let sql = `SELECT data FROM reconciliation_statements WHERE ${where.join(' AND ')} ORDER BY id DESC`;
+    if (filter.limit !== undefined) {
+      sql += ' LIMIT ?';
+      params.push(filter.limit);
+    }
+    const rows = this.db.prepare(sql).all(...params) as { data: string }[];
+    return rows.map((r) => JSON.parse(r.data) as ReconciliationStatement);
+  }
+
+  async listStatementEntries(statementId: string): Promise<StatementEntry[]> {
+    const rows = this.db
+      .prepare("SELECT data FROM reconciliation_entries WHERE statement_id = ? ORDER BY CAST(json_extract(data, '$.line') AS INTEGER), id")
+      .all(statementId) as { data: string }[];
+    return rows.map((r) => JSON.parse(r.data) as StatementEntry);
+  }
+
+  async getStatementEntry(id: string): Promise<StatementEntry | null> {
+    const row = this.db.prepare('SELECT data FROM reconciliation_entries WHERE id = ?').get(id) as { data: string } | undefined;
+    return row ? (JSON.parse(row.data) as StatementEntry) : null;
+  }
+
+  async saveNotification(notification: ReconciliationNotification): Promise<boolean> {
+    const r = this.db
+      .prepare(
+        `INSERT INTO reconciliation_notifications (id, account_id, operator, dedupe_key, data) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (account_id, dedupe_key) DO NOTHING`,
+      )
+      .run(notification.id, notification.account_id, notification.operator, notification.dedupe_key, JSON.stringify(notification));
+    return Number(r.changes) === 1;
+  }
+
+  async getNotification(account: string, id: string): Promise<ReconciliationNotification | null> {
+    const row = this.db
+      .prepare('SELECT data FROM reconciliation_notifications WHERE account_id = ? AND id = ?')
+      .get(account, id) as { data: string } | undefined;
+    return row ? (JSON.parse(row.data) as ReconciliationNotification) : null;
+  }
+
+  async getNotificationByDedupe(account: string, dedupeKey: string): Promise<ReconciliationNotification | null> {
+    const row = this.db
+      .prepare('SELECT data FROM reconciliation_notifications WHERE account_id = ? AND dedupe_key = ?')
+      .get(account, dedupeKey) as { data: string } | undefined;
+    return row ? (JSON.parse(row.data) as ReconciliationNotification) : null;
+  }
+
+  async listNotifications(account: string, filter: ReconciliationNotificationFilter = {}): Promise<ReconciliationNotification[]> {
+    const where = ['account_id = ?'];
+    const params: (string | number)[] = [account];
+    if (filter.operator) {
+      where.push('operator = ?');
+      params.push(filter.operator);
+    }
+    let sql = `SELECT data FROM reconciliation_notifications WHERE ${where.join(' AND ')} ORDER BY id DESC`;
+    if (filter.limit !== undefined) {
+      sql += ' LIMIT ?';
+      params.push(filter.limit);
+    }
+    const rows = this.db.prepare(sql).all(...params) as { data: string }[];
+    return rows.map((r) => JSON.parse(r.data) as ReconciliationNotification);
+  }
+
+  async claimRun(run: ReconciliationRun, now: Date, leaseMs: number): Promise<ClaimRunResult> {
+    let result: ClaimRunResult = { claimed: false, run };
+    this.atomic(() => {
+      if (run.dedupe_key) {
+        const row = this.db
+          .prepare('SELECT data FROM reconciliation_runs WHERE account_id = ? AND dedupe_key = ?')
+          .get(run.account_id, run.dedupe_key) as { data: string } | undefined;
+        if (row) {
+          const existing = JSON.parse(row.data) as ReconciliationRun;
+          if (existing.status === 'completed') {
+            result = { claimed: false, run: existing };
+            return true;
+          }
+          const nowMs = now.getTime();
+          if (existing.attempts >= existing.max_attempts) {
+            result = { claimed: false, run: existing };
+            return true;
+          }
+          if (
+            (existing.status === 'running' && existing.lease_expires_at && Date.parse(existing.lease_expires_at) > nowMs) ||
+            (existing.status === 'failed' && existing.next_attempt_at && Date.parse(existing.next_attempt_at) > nowMs)
+          ) {
+            result = { claimed: false, run: existing };
+            return true;
+          }
+          const next: ReconciliationRun = {
+            ...run,
+            id: existing.id,
+            created_at: existing.created_at,
+            attempts: existing.attempts + 1,
+            status: 'running',
+            started_at: now.toISOString(),
+            finished_at: null,
+            lease_expires_at: new Date(nowMs + leaseMs).toISOString(),
+            next_attempt_at: null,
+            error: null,
+            case_ids: [],
+            report_id: null,
+            report_hash: null,
+            stats: emptyReconciliationSummary(),
+            updated_at: now.toISOString(),
+          };
+          this.db
+            .prepare('UPDATE reconciliation_runs SET status = ?, data = ? WHERE id = ?')
+            .run(next.status, JSON.stringify(next), next.id);
+          result = { claimed: true, run: next };
+          return true;
+        }
+      }
+      this.db
+        .prepare(
+          'INSERT INTO reconciliation_runs (id, account_id, operator, dedupe_key, status, data) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run(run.id, run.account_id, run.operator, run.dedupe_key, run.status, JSON.stringify(run));
+      result = { claimed: true, run };
+      return true;
+    });
+    return result;
+  }
+
+  async saveRun(run: ReconciliationRun): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO reconciliation_runs (id, account_id, operator, dedupe_key, status, data) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, operator = excluded.operator,
+           dedupe_key = excluded.dedupe_key, status = excluded.status, data = excluded.data`,
+      )
+      .run(run.id, run.account_id, run.operator, run.dedupe_key, run.status, JSON.stringify(run));
+  }
+
+  async getRun(account: string, id: string): Promise<ReconciliationRun | null> {
+    const row = this.db
+      .prepare('SELECT data FROM reconciliation_runs WHERE account_id = ? AND id = ?')
+      .get(account, id) as { data: string } | undefined;
+    return row ? (JSON.parse(row.data) as ReconciliationRun) : null;
+  }
+
+  async listRuns(account: string, filter: ReconciliationRunFilter = {}): Promise<ReconciliationRun[]> {
+    const where = ['account_id = ?'];
+    const params: (string | number)[] = [account];
+    if (filter.operator) {
+      where.push('operator = ?');
+      params.push(filter.operator);
+    }
+    if (filter.status) {
+      where.push('status = ?');
+      params.push(filter.status);
+    }
+    let sql = `SELECT data FROM reconciliation_runs WHERE ${where.join(' AND ')} ORDER BY id DESC`;
+    if (filter.limit !== undefined) {
+      sql += ' LIMIT ?';
+      params.push(filter.limit);
+    }
+    const rows = this.db.prepare(sql).all(...params) as { data: string }[];
+    return rows.map((r) => JSON.parse(r.data) as ReconciliationRun);
+  }
+
+  async insertCase(c: ReconciliationCase, audit?: ReconciliationAuditEvent): Promise<boolean> {
+    let inserted = false;
+    this.atomic(() => {
+      const existing = this.db
+        .prepare('SELECT id FROM reconciliation_cases WHERE id = ? OR (account_id = ? AND dedupe_key = ?) LIMIT 1')
+        .get(c.id, c.account_id, c.dedupe_key) as { id: string } | undefined;
+      if (existing) {
+        inserted = false;
+        return true;
+      }
+      this.db
+        .prepare(
+          'INSERT INTO reconciliation_cases (id, account_id, operator, dedupe_key, status, data) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run(c.id, c.account_id, c.operator, c.dedupe_key, c.status, JSON.stringify(c));
+      if (audit) this.insertAudit(audit);
+      inserted = true;
+      return true;
+    });
+    return inserted;
+  }
+
+  async getCase(account: string, id: string): Promise<ReconciliationCase | null> {
+    const row = this.db
+      .prepare('SELECT data FROM reconciliation_cases WHERE account_id = ? AND id = ?')
+      .get(account, id) as { data: string } | undefined;
+    return row ? (JSON.parse(row.data) as ReconciliationCase) : null;
+  }
+
+  async getCaseByDedupe(account: string, dedupeKey: string): Promise<ReconciliationCase | null> {
+    const row = this.db
+      .prepare('SELECT data FROM reconciliation_cases WHERE account_id = ? AND dedupe_key = ?')
+      .get(account, dedupeKey) as { data: string } | undefined;
+    return row ? (JSON.parse(row.data) as ReconciliationCase) : null;
+  }
+
+  async saveCase(c: ReconciliationCase): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO reconciliation_cases (id, account_id, operator, dedupe_key, status, data) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, operator = excluded.operator,
+           dedupe_key = excluded.dedupe_key, status = excluded.status, data = excluded.data`,
+      )
+      .run(c.id, c.account_id, c.operator, c.dedupe_key, c.status, JSON.stringify(c));
+  }
+
+  async listCases(account: string, filter: ReconciliationCaseFilter = {}): Promise<ReconciliationCase[]> {
+    const where = ['account_id = ?'];
+    const params: (string | number)[] = [account];
+    if (filter.operator) {
+      where.push('operator = ?');
+      params.push(filter.operator);
+    }
+    if (filter.status) {
+      where.push('status = ?');
+      params.push(filter.status);
+    }
+    if (filter.severity) {
+      where.push("json_extract(data, '$.severity') = ?");
+      params.push(filter.severity);
+    }
+    if (filter.type) {
+      where.push("json_extract(data, '$.type') = ?");
+      params.push(filter.type);
+    }
+    let sql = `SELECT data FROM reconciliation_cases WHERE ${where.join(' AND ')} ORDER BY id DESC`;
+    if (filter.limit !== undefined) {
+      sql += ' LIMIT ?';
+      params.push(filter.limit);
+    }
+    const rows = this.db.prepare(sql).all(...params) as { data: string }[];
+    return rows.map((r) => JSON.parse(r.data) as ReconciliationCase);
+  }
+
+  async saveMatches(runId: string, matches: ReconciliationMatch[]): Promise<void> {
+    this.atomic(() => {
+      this.db.prepare('DELETE FROM reconciliation_matches WHERE run_id = ?').run(runId);
+      const insert = this.db.prepare('INSERT INTO reconciliation_matches (run_id, position, data) VALUES (?, ?, ?)');
+      for (let i = 0; i < matches.length; i++) insert.run(runId, i, JSON.stringify(matches[i]!));
+      return true;
+    });
+  }
+
+  async listMatches(runId: string): Promise<ReconciliationMatch[]> {
+    const rows = this.db
+      .prepare('SELECT data FROM reconciliation_matches WHERE run_id = ? ORDER BY position')
+      .all(runId) as { data: string }[];
+    return rows.map((r) => JSON.parse(r.data) as ReconciliationMatch);
+  }
+
+  async saveReport(report: ReconciliationReport): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO reconciliation_reports (id, account_id, operator, data) VALUES (?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, operator = excluded.operator, data = excluded.data`,
+      )
+      .run(report.id, report.account_id, report.operator, JSON.stringify(report));
+  }
+
+  async getReport(account: string, id: string): Promise<ReconciliationReport | null> {
+    const row = this.db
+      .prepare('SELECT data FROM reconciliation_reports WHERE account_id = ? AND id = ?')
+      .get(account, id) as { data: string } | undefined;
+    return row ? (JSON.parse(row.data) as ReconciliationReport) : null;
+  }
+
+  async listReports(account: string, filter: ReconciliationReportFilter = {}): Promise<ReconciliationReport[]> {
+    const where = ['account_id = ?'];
+    const params: (string | number)[] = [account];
+    if (filter.operator) {
+      where.push('operator = ?');
+      params.push(filter.operator);
+    }
+    let sql = `SELECT data FROM reconciliation_reports WHERE ${where.join(' AND ')} ORDER BY id DESC`;
+    if (filter.limit !== undefined) {
+      sql += ' LIMIT ?';
+      params.push(filter.limit);
+    }
+    const rows = this.db.prepare(sql).all(...params) as { data: string }[];
+    return rows.map((r) => JSON.parse(r.data) as ReconciliationReport);
+  }
+
+  async appendAudit(event: ReconciliationAuditEvent): Promise<void> {
+    this.insertAudit(event);
+  }
+
+  async listAudit(account: string, filter: ReconciliationAuditFilter = {}): Promise<ReconciliationAuditEvent[]> {
+    const where = ['account_id = ?'];
+    const params: (string | number)[] = [account];
+    if (filter.case_id) {
+      where.push("json_extract(data, '$.case_id') = ?");
+      params.push(filter.case_id);
+    }
+    if (filter.run_id) {
+      where.push("json_extract(data, '$.run_id') = ?");
+      params.push(filter.run_id);
+    }
+    if (filter.transaction_id) {
+      where.push("json_extract(data, '$.transaction_id') = ?");
+      params.push(filter.transaction_id);
+    }
+    const sql = `SELECT data FROM reconciliation_audit WHERE ${where.join(' AND ')} ORDER BY seq`;
+    const list = (this.db.prepare(sql).all(...params) as { data: string }[]).map(
+      (r) => JSON.parse(r.data) as ReconciliationAuditEvent,
+    );
+    return filter.limit !== undefined ? list.slice(-filter.limit) : list;
+  }
+
+  async commitCase(commit: ReconciliationCommit): Promise<boolean> {
+    return this.atomic(() => {
+      const caseRow = this.db
+        .prepare('SELECT data FROM reconciliation_cases WHERE id = ? AND account_id = ?')
+        .get(commit.case.id, commit.case.account_id) as { data: string } | undefined;
+      if (!caseRow) return false;
+      const existing = JSON.parse(caseRow.data) as ReconciliationCase;
+      if (existing.revision !== commit.expected_revision) return false;
+
+      if (commit.transaction) {
+        const { next, expected_status, transition, refund_adjustment } = commit.transaction;
+        const txRow = this.db.prepare('SELECT status FROM transactions WHERE id = ?').get(next.id) as
+          | { status: string }
+          | undefined;
+        if (!txRow || txRow.status !== expected_status) return false;
+        if (refund_adjustment) {
+          const payRow = this.db.prepare('SELECT data FROM transactions WHERE id = ?').get(refund_adjustment.payment_id) as
+            | { data: string }
+            | undefined;
+          if (!payRow) return false;
+          const payment = parse(payRow.data);
+          if (payment.object !== 'payment' || payment.status !== 'succeeded') return false;
+          const nextRefunded = (payment.amount_refunded ?? 0) + refund_adjustment.delta;
+          if (nextRefunded < 0 || nextRefunded > payment.amount) return false;
+          const adjusted = this.db
+            .prepare(
+              `UPDATE transactions SET data = json_set(data, '$.amount_refunded', ?)
+               WHERE id = ? AND object = 'payment' AND status = 'succeeded'`,
+            )
+            .run(nextRefunded, refund_adjustment.payment_id);
+          if (Number(adjusted.changes) !== 1) return false;
+        }
+        const updatedTx = this.db
+          .prepare('UPDATE transactions SET status = ?, data = ? WHERE id = ? AND status = ?')
+          .run(next.status, JSON.stringify(next), next.id, expected_status);
+        if (Number(updatedTx.changes) !== 1) return false;
+        this.append(transition);
+      }
+
+      const updatedCase = this.db
+        .prepare("UPDATE reconciliation_cases SET status = ?, data = ? WHERE id = ? AND json_extract(data, '$.revision') = ?")
+        .run(commit.case.status, JSON.stringify(commit.case), commit.case.id, commit.expected_revision);
+      if (Number(updatedCase.changes) !== 1) return false;
+      if (commit.audit) this.insertAudit(commit.audit);
+      return true;
+    });
+  }
+
   /** The schema version of the open file. */
   get schemaVersion(): number {
     return (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
@@ -206,6 +632,12 @@ export class SqliteStore implements Store {
 
   private append(t: Transition) {
     this.db.prepare('INSERT INTO transitions (id, transaction_id, data) VALUES (?, ?, ?)').run(t.id, t.transaction_id, JSON.stringify(t));
+  }
+
+  private insertAudit(event: ReconciliationAuditEvent) {
+    this.db
+      .prepare('INSERT INTO reconciliation_audit (id, account_id, data) VALUES (?, ?, ?)')
+      .run(event.id, event.account_id, JSON.stringify(event));
   }
 
   /** Runs `fn` in one write transaction: other processes wait, and nothing is written unless it returns `true`. */
@@ -295,6 +727,87 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (event_id, target)
   ) STRICT;
   CREATE INDEX deliveries_due ON deliveries (target, next_at) WHERE next_at IS NOT NULL;
+  `,
+  `
+  -- Reconciliation: statements, notifications, runs, cases, matches, reports and an append-only audit trail.
+  CREATE INDEX IF NOT EXISTS transactions_account_operator ON transactions (account_id, json_extract(data, '$.operator'));
+
+  CREATE TABLE reconciliation_statements (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    data TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX reconciliation_statements_account ON reconciliation_statements (account_id, operator, id DESC);
+  CREATE INDEX reconciliation_statements_digest ON reconciliation_statements (account_id, sha256);
+
+  CREATE TABLE reconciliation_entries (
+    id TEXT PRIMARY KEY,
+    statement_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    data TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX reconciliation_entries_statement ON reconciliation_entries (statement_id, id);
+
+  CREATE TABLE reconciliation_notifications (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    data TEXT NOT NULL,
+    UNIQUE (account_id, dedupe_key)
+  ) STRICT;
+  CREATE INDEX reconciliation_notifications_account ON reconciliation_notifications (account_id, operator, id DESC);
+
+  CREATE TABLE reconciliation_runs (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    dedupe_key TEXT,
+    status TEXT NOT NULL,
+    data TEXT NOT NULL
+  ) STRICT;
+  CREATE UNIQUE INDEX reconciliation_runs_dedupe ON reconciliation_runs (account_id, dedupe_key) WHERE dedupe_key IS NOT NULL;
+  CREATE INDEX reconciliation_runs_account ON reconciliation_runs (account_id, operator, id DESC);
+
+  CREATE TABLE reconciliation_cases (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data TEXT NOT NULL,
+    UNIQUE (account_id, dedupe_key)
+  ) STRICT;
+  CREATE INDEX reconciliation_cases_account ON reconciliation_cases (account_id, status, id DESC);
+  CREATE INDEX reconciliation_cases_dedupe ON reconciliation_cases (account_id, dedupe_key);
+
+  CREATE TABLE reconciliation_matches (
+    run_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (run_id, position)
+  ) STRICT;
+
+  CREATE TABLE reconciliation_reports (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    data TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX reconciliation_reports_account ON reconciliation_reports (account_id, operator, id DESC);
+
+  CREATE TABLE reconciliation_audit (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    account_id TEXT NOT NULL,
+    data TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX reconciliation_audit_account ON reconciliation_audit (account_id, seq);
+  CREATE TRIGGER reconciliation_audit_no_update BEFORE UPDATE ON reconciliation_audit BEGIN SELECT RAISE(ABORT, 'reconciliation audit is append only'); END;
+  CREATE TRIGGER reconciliation_audit_no_delete BEFORE DELETE ON reconciliation_audit BEGIN SELECT RAISE(ABORT, 'reconciliation audit is append only'); END;
   `,
 ];
 

@@ -1,0 +1,35 @@
+{
+  "name": "@nativia/passerelle-reconciliation",
+  "version": "0.6.0",
+  "description": "Payment reconciliation for Passerelle: statement matching, cases, sealed reports and periodic runs.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nativia-co/passerelle.git",
+    "directory": "packages/reconciliation"
+  },
+  "dependencies": {
+    "@nativia/passerelle-core": "0.6.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

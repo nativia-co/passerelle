@@ -328,15 +328,38 @@ describe('SqliteStore on disk', () => {
     old.close();
 
     const store = new SqliteStore(file);
-    assert.equal(store.schemaVersion, 2);
+    assert.equal(store.schemaVersion, 3);
+    assert.deepEqual(await store.listStatements('acct_default'), []);
     assert.equal((await store.get(v0.id))!.account_id, 'acct_default');
     assert.deepEqual((await store.list('acct_default', 'payment', 10)).map((t) => t.id), [v0.id]);
     assert.deepEqual(await store.getIdempotency('acct_default', 'CMD-1'), { fingerprint: 'f', transactionId: v0.id });
     assert.equal((await store.listOpen()).length, 1);
     store.close();
     const again = new SqliteStore(file);
-    assert.equal(again.schemaVersion, 2, 'opening twice migrates once');
+    assert.equal(again.schemaVersion, 3, 'opening twice migrates once');
     again.close();
+  });
+
+  test('a file already at schema version 2 receives the reconciliation tables', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const file = join(dir, 'v2.db');
+    const old = new DatabaseSync(file);
+    old.exec(`
+      CREATE TABLE transactions (
+        id TEXT PRIMARY KEY,
+        object TEXT NOT NULL,
+        status TEXT NOT NULL,
+        account_id TEXT NOT NULL DEFAULT 'acct_default',
+        data TEXT NOT NULL
+      ) STRICT;
+      PRAGMA user_version = 2;
+    `);
+    old.close();
+
+    const store = new SqliteStore(file);
+    assert.equal(store.schemaVersion, 3);
+    assert.deepEqual(await store.listStatements('acct_default'), []);
+    store.close();
   });
 
   test('transitions cannot be changed or deleted, even with SQL', async () => {

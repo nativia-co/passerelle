@@ -20,5 +20,7 @@ Short records of decisions that shape the code, so contributors know why things 
 | [0014](0014-state-machine-v2.md) | Transaction state machine v2: `unconfirmed` and a transition log | accepted |
 | [0015](0015-account-everywhere.md) | An account id on every record | accepted |
 | [0016](0016-webhook-delivery.md) | Webhook delivery contract | accepted |
+| [0017](0017-reconciliation.md) | Payment reconciliation: cases, atomic resolutions and sealed reports | proposed — pending evaluation |
+| [0018](0018-reconciliation-package.md) | Reconciliation policy in its own package, contracts in core | proposed — pending evaluation |
 | [0019](0019-save-before-sending.md) | Save a transaction before calling the operator | accepted |
 | [0020](0020-look-after-other-servers.md) | Look after the transactions of other servers | accepted |

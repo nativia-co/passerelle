@@ -11,7 +11,12 @@ export interface ServerOptions extends ApiOptions {
    * contain `<!--passerelle-config-->`, replaced by the runtime config (dev only).
    * `checkoutHtml` is the customer page on `/checkout/:id`: it never receives any key.
    */
-  ui?: { html?: string; checkoutHtml?: string; assets: Record<string, { type: string; body: string | Uint8Array }> };
+  ui?: {
+    html?: string;
+    checkoutHtml?: string;
+    reconciliationHtml?: string;
+    assets: Record<string, { type: string; body: string | Uint8Array }>;
+  };
 }
 
 export type { HttpRoute };
@@ -40,6 +45,17 @@ async function handle(o: ServerOptions, req: IncomingMessage, res: ServerRespons
       // Development only: the dashboard runs on localhost with the test key.
       const config = JSON.stringify({ apiKey: o.apiKey }).replace(/</g, '\\u003c');
       return sendHtml(res, o.ui.html.replace('<!--passerelle-config-->', `<script>window.__PASSERELLE__=${config}</script>`));
+    }
+    if (path === '/reconciliation' && o.ui.reconciliationHtml) {
+      // The reconciliation page never embeds the key on a production server (`html` is absent
+      // there): it asks for it and keeps it in sessionStorage. In development it shares the
+      // simulator dashboard's injected test key.
+      let page = o.ui.reconciliationHtml;
+      if (o.ui.html) {
+        const config = JSON.stringify({ apiKey: o.apiKey }).replace(/</g, '\\u003c');
+        page = page.replace('<!--passerelle-config-->', `<script>window.__PASSERELLE__=${config}</script>`);
+      }
+      return sendHtml(res, page);
     }
     if (o.ui.checkoutHtml && /^\/checkout\/[\w-]+$/.test(path)) return sendHtml(res, o.ui.checkoutHtml);
   }

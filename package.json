@@ -7,6 +7,7 @@
   "workspaces": [
     "packages/tokens",
     "packages/core",
+    "packages/reconciliation",
     "packages/connectors",
     "packages/simulator",
     "packages/server",
@@ -21,7 +22,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "npm run build -w @nativia/passerelle-tokens && tsc -b packages/ui && npm run build -w @nativia/passerelle-dashboard && tsc -b packages/passerelle packages/client packages/postgres && npm run build -w passerelle-site",
+    "build": "npm run build -w @nativia/passerelle-tokens && tsc -b packages/ui && npm run build -w @nativia/passerelle-dashboard && tsc -b packages/reconciliation packages/passerelle packages/client packages/postgres && npm run build -w passerelle-site",
     "dev": "npm run build && node packages/passerelle/dist/cli.js dev",
     "start": "node packages/passerelle/dist/cli.js start",
     "test": "npm run build && node --test \"packages/*/dist/**/*.test.js\" \"packages/ui/test/*.test.mjs\" \"examples/*.test.mjs\" \"apps/site/test/*.test.mjs\" && npm test -w @nativia/passerelle-tokens && node --test tools/codegen/*.test.mjs",

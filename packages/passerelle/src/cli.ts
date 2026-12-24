@@ -1,8 +1,25 @@
 #!/usr/bin/env node
 import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { type Connector, consoleLogger, Engine, type Operator, OPERATORS, type Store } from '@nativia/passerelle-core';
-import { MpesaConnector, MtnMomoConnector, OrangeMoneyConnector, OrangeMoneySenegalConnector, WaveConnector, flutterwaveConnectors, paystackConnectors } from '@nativia/passerelle-connectors';
+import {
+  type Connector,
+  consoleLogger,
+  Engine,
+  type Operator,
+  OPERATORS,
+  type ReconciliationStore,
+  type Store,
+} from '@nativia/passerelle-core';
+import { ReconciliationEngine, ReconciliationScheduler } from '@nativia/passerelle-reconciliation';
+import {
+  MpesaConnector,
+  MtnMomoConnector,
+  OrangeMoneyConnector,
+  OrangeMoneySenegalConnector,
+  WaveConnector,
+  flutterwaveConnectors,
+  paystackConnectors,
+} from '@nativia/passerelle-connectors';
 import { dashboardAssets } from '@nativia/passerelle-dashboard';
 import { createPasserelleServer, WebhookDispatcher, type WebhookEndpoint } from '@nativia/passerelle-server';
 import { ScenarioWebhookPublisher, SCENARIOS, SimulatedNetwork, simulatorRoutes } from '@nativia/passerelle-simulator';
@@ -69,12 +86,18 @@ async function main() {
     const webhooks = new WebhookDispatcher({ endpoints, retryDelaysMs: [1_000, 3_000, 10_000], logger: consoleLogger });
     const dbSpec = values.db ?? process.env.PASSERELLE_DATABASE;
     const store = await openStore(dbSpec);
+    const publishers = [new ScenarioWebhookPublisher(webhooks)];
     const engine = new Engine({
       connectors: network.connectors(OPERATORS),
       ...(store ? { store } : {}),
-      publishers: [new ScenarioWebhookPublisher(webhooks)],
+      publishers,
       logger: consoleLogger,
       expireAfterMs: 120_000,
+    });
+    const reconciliation = new ReconciliationEngine({
+      store: (store ?? engine.store) as ReconciliationStore,
+      publishers,
+      logger: consoleLogger,
     });
     const apiKey = process.env.PASSERELLE_API_KEY ?? DEV_KEY;
     const routes = simulatorRoutes({
@@ -82,7 +105,8 @@ async function main() {
       engine,
       webhookLog: () => ({ deliveries: webhooks.deliveries, endpoints: webhooks.endpoints.map((e) => e.url) }),
     });
-    const server = createPasserelleServer({ engine, apiKey, routes, ui: dashboardAssets() });
+    const server = createPasserelleServer({ engine, apiKey, routes, reconciliation, ui: dashboardAssets() });
+    let scheduler: ReconciliationScheduler | undefined;
     server.listen(port, () => {
       console.log(`
   Passerelle simulator ready
@@ -99,8 +123,10 @@ async function main() {
     -d '{"amount": 500, "currency": "XAF", "phone": "+237670000000"}'
 `);
     });
+    scheduler = startReconciliationScheduler(reconciliation, engine.listConnectors().map((c) => c.operator));
     if (store) await engine.resume();
     shutdownOn(() => {
+      scheduler?.stop();
       server.close();
       return engine.close().then(() => store?.close());
     });
@@ -232,24 +258,35 @@ async function main() {
     const webhooks = new WebhookDispatcher({ endpoints, logger: consoleLogger });
     const store = await openStore(process.env.PASSERELLE_DATABASE);
     if (!store) consoleLogger.warn('PASSERELLE_DATABASE is not set: transactions are kept in memory and lost on restart');
+    const publishers = network ? [new ScenarioWebhookPublisher(webhooks)] : [webhooks];
     const engine = new Engine({
       connectors,
       ...(store ? { store } : {}),
-      publishers: network ? [new ScenarioWebhookPublisher(webhooks)] : [webhooks],
+      publishers,
+      logger: consoleLogger,
+    });
+    const reconciliation = new ReconciliationEngine({
+      store: (store ?? engine.store) as ReconciliationStore,
+      publishers,
       logger: consoleLogger,
     });
     // Never serve the developer dashboard here: it would carry the API key to the browser.
     const server = createPasserelleServer({
       engine,
       apiKey,
-      ...(network ? { routes: simulatorRoutes({ network, engine }), ui: dashboardAssets({ dashboard: false }) } : {}),
+      reconciliation,
+      ...(network ? { routes: simulatorRoutes({ network, engine }) } : {}),
+      ui: dashboardAssets({ dashboard: false }),
     });
+    let scheduler: ReconciliationScheduler | undefined;
     const resumed = await engine.resume();
     if (resumed) consoleLogger.info(`resumed polling of ${resumed} pending transaction(s)`);
     server.listen(port, () => {
       consoleLogger.info(`listening on :${port} with ${connectors.map((c) => c.name).join(', ')}`);
     });
+    scheduler = startReconciliationScheduler(reconciliation, connectors.map((c) => c.operator));
     shutdownOn(() => {
+      scheduler?.stop();
       server.close();
       return engine.close().then(() => store?.close());
     });
@@ -270,6 +307,48 @@ function formatDbTarget(spec: string): string {
   } catch {
     return 'postgres://***';
   }
+}
+
+/**
+ * Starts the periodic reconciliation driver for the configured operators. Disabled with
+ * PASSERELLE_RECONCILIATION_DISABLED=true. The interval is a floor: a pass never overlaps itself.
+ */
+function startReconciliationScheduler(
+  reconciliation: ReconciliationEngine,
+  operators: readonly Operator[],
+): ReconciliationScheduler | undefined {
+  if (process.env.PASSERELLE_RECONCILIATION_DISABLED === 'true') return undefined;
+  const intervalMs = numberSetting('PASSERELLE_RECONCILIATION_INTERVAL_MS', 60_000, 1_000);
+  const lookbackDays = numberSetting('PASSERELLE_RECONCILIATION_LOOKBACK_DAYS', 31, 1);
+  const maxAttempts = numberSetting('PASSERELLE_RECONCILIATION_MAX_ATTEMPTS', 5, 1);
+  const unique = [...new Set(operators)];
+  if (unique.length === 0) return undefined;
+  const scheduler = new ReconciliationScheduler({
+    engine: reconciliation,
+    targets: unique.map((operator) => ({
+      operator,
+      lookback_days: lookbackDays,
+      max_attempts: maxAttempts,
+    })),
+    intervalMs,
+    logger: consoleLogger,
+  });
+  scheduler.start();
+  consoleLogger.info(
+    `reconciliation scheduler started for ${unique.join(', ')} (every ${intervalMs}ms, ${lookbackDays}-day lookback)`,
+  );
+  return scheduler;
+}
+
+function numberSetting(name: string, fallback: number, min: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < min) {
+    consoleLogger.warn(`${name} must be a number >= ${min}; using ${fallback}`);
+    return fallback;
+  }
+  return Math.floor(value);
 }
 
 /**
