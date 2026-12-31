@@ -105,8 +105,8 @@ export const CONNECTOR_REGISTRY: readonly ConnectorManifest[] = [
     id: 'notchpay',
     name: 'Notch Pay',
     kind: 'aggregator',
-    status: 'wanted',
-    docs: 'docs/connectors/writing-an-aggregator-connector.md',
+    status: 'experimental',
+    docs: 'docs/connectors/notchpay.md',
     routes: [
       { country: 'CM', currency: 'XAF', operators: ['mtn_momo', 'orange_money'] },
     ],

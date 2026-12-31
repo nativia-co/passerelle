@@ -296,7 +296,7 @@ A dependency free receiver is in [examples/webhook-receiver.mjs](examples/webhoo
 | --- | --- | --- | --- | --- | --- |
 | Flutterwave | MTN MoMo, Orange Money, Moov Money, Airtel Money, M-Pesa | Cameroon, Côte d'Ivoire, Senegal, Mali, Ghana, Uganda, Rwanda, Zambia, Kenya, Tanzania | yes | planned | experimental · [guide](docs/connectors/flutterwave.md) |
 | Paystack | MTN MoMo, AirtelTigo, M-Pesa | Ghana, Kenya | yes | | experimental · [guide](docs/connectors/paystack.md) |
-| Notch Pay | MTN MoMo, Orange Money | Cameroon | planned | | [good first issue](https://github.com/nativia-co/passerelle/issues?q=is%3Aopen+label%3Aconnector+label%3A%22good+first+issue%22) |
+| Notch Pay | MTN MoMo, Orange Money | Cameroon | yes | | experimental · [guide](docs/connectors/notchpay.md) |
 | Campay | MTN MoMo, Orange Money | Cameroon | planned | | [good first issue](https://github.com/nativia-co/passerelle/issues?q=is%3Aopen+label%3Aconnector+label%3A%22good+first+issue%22) |
 
 The list of connectors, with the countries, currencies and operators each one reaches, has one source: [design/connectors/connectors.json](design/connectors/connectors.json).
@@ -425,7 +425,7 @@ Preview, Java 11 and newer, on [Maven Central](https://central.sonatype.com/arti
 | Package | Role |
 | --- | --- |
 | [`packages/core`](packages/core) | Domain, ports and the engine. No I/O of its own |
-| [`packages/connectors`](packages/connectors) | MTN MoMo, Orange Money, Wave, M-Pesa, Flutterwave and Paystack adapters |
+| [`packages/connectors`](packages/connectors) | MTN MoMo, Orange Money, Wave, M-Pesa, Flutterwave, Paystack and Notch Pay adapters |
 | [`packages/simulator`](packages/simulator) | Offline operators, scenarios, test helpers |
 | [`packages/server`](packages/server) | HTTP API and signed webhook delivery |
 | [`packages/client`](packages/client) | JavaScript client, generated from the OpenAPI contract |
@@ -451,7 +451,8 @@ Why it is split this way: [ARCHITECTURE.md](ARCHITECTURE.md) and the decision re
 - [x] Collections for MTN MoMo, Orange Money, Wave and M-Pesa (experimental)
 - [x] Flutterwave mobile money, the first aggregator connector (experimental)
 - [x] Paystack mobile money in Ghana and Kenya (experimental)
-- [ ] Notch Pay and Campay connectors (mobile money)
+- [x] Notch Pay mobile money in Cameroon (experimental)
+- [ ] Campay connector (mobile money)
 - [x] Redirect flows (`next_action`) with a simulated customer page
 - [x] Design system: tokens, Web Components, dashboard and website
 - [ ] Validation of each connector against real sandboxes

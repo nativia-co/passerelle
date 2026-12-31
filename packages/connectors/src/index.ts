@@ -5,4 +5,5 @@ export { WaveConnector, type WaveConfig } from './wave/index.js';
 export { MpesaConnector, type MpesaConfig } from './mpesa/index.js';
 export { FlutterwaveConnector, flutterwaveConnectors, flutterwaveRoute, type FlutterwaveConfig } from './flutterwave/index.js';
 export { PaystackConnector, paystackConnectors, paystackRoute, paystackReference, type PaystackConfig } from './paystack/index.js';
+export { NotchPayConnector, notchPayConnectors, notchPayRoute, notchPayReference, type NotchPayConfig } from './notchpay/index.js';
 export { CONNECTOR_REGISTRY, connectorManifest, type ConnectorManifest, type ConnectorRoute } from './registry.generated.js';
