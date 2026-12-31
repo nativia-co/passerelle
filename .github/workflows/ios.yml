@@ -3,9 +3,9 @@ name: iOS SDK
 on:
   push:
     branches: [main, 'ios-*']
-    paths: ['Package.swift', 'sdk/ios/**', 'design/**', 'tools/codegen/**', 'packages/tokens/**', '.github/workflows/ios.yml']
+    paths: ['Package.swift', 'sdk/ios/**', 'design/**', '!design/connectors/**', 'tools/codegen/**', 'packages/tokens/**', '.github/workflows/ios.yml']
   pull_request:
-    paths: ['Package.swift', 'sdk/ios/**', 'design/**', 'tools/codegen/**', 'packages/tokens/**', '.github/workflows/ios.yml']
+    paths: ['Package.swift', 'sdk/ios/**', 'design/**', '!design/connectors/**', 'tools/codegen/**', 'packages/tokens/**', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
