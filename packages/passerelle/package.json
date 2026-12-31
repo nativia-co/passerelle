@@ -43,6 +43,7 @@
   "homepage": "https://github.com/nativia-co/passerelle#readme",
   "dependencies": {
     "@nativia/passerelle-core": "0.6.0",
+    "@nativia/passerelle-reconciliation": "0.6.0",
     "@nativia/passerelle-connectors": "0.6.0",
     "@nativia/passerelle-simulator": "0.6.0",
     "@nativia/passerelle-server": "0.6.0",

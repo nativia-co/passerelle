@@ -59,6 +59,7 @@ Passerelle est toutefois open source (Apache 2.0) : vous êtes libre de dévelop
 - **Des webhooks signés** (HMAC-SHA256, protection contre les rejeux), renvoyés pendant 72 heures tant que votre serveur ne répond pas `2xx`.
 - **Des clés d'idempotence** : la clé et la transaction sont enregistrées avant l'appel à l'opérateur. Une requête renvoyée ou envoyée deux fois retourne donc la transaction initiale au lieu d'en créer une nouvelle, même si le serveur s'est arrêté entre-temps.
 - **Le suivi automatique** de chaque transaction jusqu'à son statut final, sans jamais émettre deux événements finaux pour elle.
+- **La réconciliation (proposition en cours d’évaluation, non encore acceptée)** : importez les relevés officiels des opérateurs, confrontez-les aux transactions et aux notifications, résolvez automatiquement les écarts de statut sûrs, puis traitez les cas par gravité et obtenez des rapports scellés et vérifiables. Voir [docs/reconciliation.md](docs/reconciliation.md).
 - **La détection de l'opérateur** à partir du numéro de téléphone (Cameroun, Côte d'Ivoire et Kenya pour l'instant, les contributions pour d'autres pays sont les bienvenues).
 - **Un design system** composé de Web Components (`<pas-checkout>`, `<pas-amount>`...) utilisables en HTML simple, React, Vue, Angular et Svelte.
 - **Aucune dépendance d'exécution côté serveur**, Node.js 22+ et une seule image Docker.
@@ -296,9 +297,18 @@ La documentation de référence complète (en anglais) se trouve dans le [README
 
 `POST /v1/payments/:id/refunds` permet de rembourser le payeur, en totalité ou en partie (`amount` facultatif, `reason`, `metadata`). Le montant à rembourser est réservé sur le paiement avant l'appel à l'opérateur. Le total des remboursements ne peut donc jamais dépasser le montant payé, même si deux demandes arrivent simultanément. Si un remboursement échoue, le montant correspondant est libéré. Le paiement indique `amount_refunded`, le remboursement contient une référence vers le paiement avec `payment_id`, et vous recevez `refund.succeeded` ou `refund.failed`. Le simulateur et MTN MoMo (via Disbursement) prennent déjà en charge les remboursements. Les autres connecteurs réels les intégreront progressivement ([#8](https://github.com/nativia-co/passerelle/issues/8)).
 
+### Réconciliation
+
+**Statut : proposition en cours d’évaluation — non encore acceptée par le projet.**
+
+Le polling s'arrête au bout de sa fenêtre ; le relevé officiel de l'opérateur comble le trou. `POST /v1/reconciliation/statements` importe un relevé (MTN MoMo, Orange Money, Wave, M-Pesa, CSV/JSON générique ou entrées normalisées), puis `POST /v1/reconciliation/runs` le compare aux transactions internes et aux notifications reçues, et renvoie un rapport scellé. Les écarts deviennent des cas classés par gravité : les corrections `pending`/`unconfirmed` ne sont appliquées automatiquement et atomiquement que si le relevé porte une preuve identifiante fiable de la transaction ; les correspondances floues ou contextuelles, les écarts de montant ou de statut final, les doublons et les notifications contradictoires attendent une personne (`GET /v1/reconciliation/cases`, `POST /v1/reconciliation/cases/{id}/resolve`). Les cas critiques ou hauts ouverts sont les alertes de `GET /v1/reconciliation/alerts`.
+
+La page `/reconciliation` (servie par `passerelle dev` et `passerelle start`) importe les fichiers, lance les rapprochements, vérifie l'empreinte des rapports et permet de prendre en charge, résoudre ou classer sans suite un cas, avec un motif obligatoire pour ce dernier. Un planificateur démarre avec les deux commandes : il rapproche périodiquement les nouveaux relevés, ne réclame chaque run qu'une fois entre processus, reprend les baux expirés et réessaie les runs en échec dans la limite de `max_attempts` ; `PASSERELLE_RECONCILIATION_DISABLED=true` le désactive. La politique vit dans `@nativia/passerelle-reconciliation` (les contrats restent dans core). Le guide complet (formats, taxonomie, API) est dans [docs/reconciliation.md](docs/reconciliation.md), les décisions dans [ADR 0017](docs/adr/0017-reconciliation.md) et [ADR 0018](docs/adr/0018-reconciliation-package.md), et le contrat dans [spec/reconciliation.openapi.yaml](spec/reconciliation.openapi.yaml).
+
 ## Feuille de route
 
 - [x] Moteur : routage, idempotence, suivi des statuts, webhooks signés avec nouvelles tentatives
+- [ ] Réconciliation des paiements (proposition en cours d’évaluation, non encore acceptée) : relevés opérateurs, notifications, file de cas, rapports scellés et exécution périodique
 - [x] Simulateur local avec 14 scénarios, dont les réponses perdues, les pannes et les webhooks en retard, ainsi qu'un tableau de bord
 - [x] Encaissement MTN MoMo, Orange Money, Wave et M-Pesa (expérimental)
 - [x] Mobile money via Flutterwave, premier connecteur agrégateur (expérimental)

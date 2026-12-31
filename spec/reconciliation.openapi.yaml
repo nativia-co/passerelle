@@ -1,0 +1,774 @@
+openapi: 3.1.0
+info:
+  title: Passerelle reconciliation API
+  version: 1.0.0
+  description: |
+    Status: proposal under evaluation — not yet accepted by Passerelle. This contract may change.
+
+    Payment reconciliation for Passerelle. The engine compares internal transactions with official
+    operator statements and received payment notifications, opens one case per discrepancy,
+    applies the resolutions a statement makes unambiguous, and seals a verifiable report.
+
+    These routes are part of the authenticated `/v1` API and are scoped to the account of the API
+    key. The main payment API contract is in `openapi.yaml`. The guide, with the matching rules
+    and the anomaly taxonomy, is in `../docs/reconciliation.md`.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+servers:
+  - url: http://localhost:8787
+    description: Local simulator (passerelle dev)
+security:
+  - bearer: []
+paths:
+  /v1/reconciliation/formats:
+    get:
+      summary: List supported statement format adapters
+      operationId: listReconciliationFormats
+      responses:
+        '200':
+          description: Format adapters with their id, label, content type, operators and example
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object: { const: list }
+                  data: { type: array, items: { $ref: '#/components/schemas/StatementFormat' } }
+        '401': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/statements:
+    get:
+      summary: List imported statements
+      operationId: listReconciliationStatements
+      parameters:
+        - { name: operator, in: query, schema: { $ref: '#/components/schemas/Operator' } }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Statements of the account, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object: { const: list }
+                  data: { type: array, items: { $ref: '#/components/schemas/Statement' } }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Import an official statement
+      description: |
+        Send either raw `content` with a `format` (a CSV/JSON statement) or already normalized
+        `entries`. Import is idempotent by the SHA-256 of the normalized content: the same
+        statement returns 200 with `replayed: true` and the first statement. A malformed row
+        fails the whole import with 400 and names its line and field.
+      operationId: importReconciliationStatement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StatementImport' }
+      responses:
+        '201':
+          description: Imported
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatementImportResult' }
+        '200':
+          description: The same normalized content was already imported
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatementImportResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/statements/{id}:
+    get:
+      summary: Get a statement and its normalized entries
+      operationId: getReconciliationStatement
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Statement and all its entries, in line order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatementDetail' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/notifications:
+    get:
+      summary: List received payment notifications
+      operationId: listReconciliationNotifications
+      parameters:
+        - { name: operator, in: query, schema: { $ref: '#/components/schemas/Operator' } }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Notifications, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object: { const: list }
+                  data: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Record a normalized operator payment notification
+      description: |
+        Notifications are deduplicated per account on `event_id` (with `source`) or on the
+        fingerprint of their fields. They corroborate or contradict a statement and can open
+        `unmatched_notification` or `notification_conflict` cases.
+      operationId: recordReconciliationNotification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotificationInput' }
+      responses:
+        '201':
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationResult' }
+        '200':
+          description: This notification was already recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationResult' }
+        '400': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/runs:
+    get:
+      summary: List reconciliation runs
+      operationId: listReconciliationRuns
+      parameters:
+        - { name: operator, in: query, schema: { $ref: '#/components/schemas/Operator' } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/RunStatus' } }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Runs, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object: { const: list }
+                  data: { type: array, items: { $ref: '#/components/schemas/ReconciliationRun' } }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Run a reconciliation
+      description: |
+        Selects the given statements or every statement overlapping the period, claims a run,
+        compares the sources and returns the run and its sealed report. A run with the same
+        `dedupe_key` is claimed once per account; a completed run is returned as is. A period
+        without any overlapping statement is rejected with 400 before any run is created.
+      operationId: createReconciliationRun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RunRequest' }
+      responses:
+        '201':
+          description: The run was claimed and executed (completed or failed; see run.status)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunResult' }
+        '200':
+          description: The run was not claimed (live lease, completed or exhausted); existing state returned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/runs/{id}:
+    get:
+      summary: Get a run
+      operationId: getReconciliationRun
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: The run
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReconciliationRun' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/runs/{id}/cases:
+    get:
+      summary: Cases observed by a run
+      operationId: listReconciliationRunCases
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Cases, with their current state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaseList' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/runs/{id}/matches:
+    get:
+      summary: Matches accepted by a run
+      operationId: listReconciliationRunMatches
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Matches with tier, score, evidence and linked notifications
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MatchList' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/runs/{id}/audit:
+    get:
+      summary: Audit events emitted by a run
+      operationId: listReconciliationRunAudit
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Audit events, oldest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditList' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/reports:
+    get:
+      summary: List sealed reports (summary form)
+      operationId: listReconciliationReports
+      parameters:
+        - { name: operator, in: query, schema: { $ref: '#/components/schemas/Operator' } }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Report summaries without the full match, discrepancy and audit arrays
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportSummaryList' }
+  /v1/reconciliation/reports/{id}:
+    get:
+      summary: Get a complete sealed report
+      operationId: getReconciliationReport
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Report, including matches, cases at the end of the run, audit trail and digest
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/reports/{id}/verify:
+    get:
+      summary: Recompute and compare the report digest
+      operationId: verifyReconciliationReport
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Whether the report content still hashes to its recorded digest
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Verification' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/cases:
+    get:
+      summary: List reconciliation cases
+      operationId: listReconciliationCases
+      parameters:
+        - { name: operator, in: query, schema: { $ref: '#/components/schemas/Operator' } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/CaseStatus' } }
+        - { name: severity, in: query, schema: { $ref: '#/components/schemas/Severity' } }
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/CaseType' } }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Cases, newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaseList' }
+        '400': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/cases/{id}:
+    get:
+      summary: Get a case
+      operationId: getReconciliationCase
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: The case
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Case' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/cases/{id}/audit:
+    get:
+      summary: Audit trail of a case
+      operationId: listReconciliationCaseAudit
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Audit events, oldest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditList' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/cases/{id}/acknowledge:
+    post:
+      summary: Take a case in review
+      operationId: acknowledgeReconciliationCase
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CaseAction' }
+      responses:
+        '200':
+          description: The case in review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Case' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/cases/{id}/resolve:
+    post:
+      summary: Resolve a case, optionally applying the statement status to its transaction
+      description: |
+        With `apply: "operator_status"` the transaction is moved to the status observed in the
+        statement in the same atomic commit as the case resolution, its transition and the
+        optional refund-cache adjustment. Without it, only the case and audit change.
+      operationId: resolveReconciliationCase
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolveCase' }
+      responses:
+        '200':
+          description: The resolved case
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Case' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/cases/{id}/dismiss:
+    post:
+      summary: Dismiss an accepted difference (a reason is required)
+      operationId: dismissReconciliationCase
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DismissCase' }
+      responses:
+        '200':
+          description: The dismissed case
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Case' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/reconciliation/alerts:
+    get:
+      summary: Critical or high open/in-review cases (the alerts to page on)
+      operationId: listReconciliationAlerts
+      parameters:
+        - { name: operator, in: query, schema: { $ref: '#/components/schemas/Operator' } }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Alerts, most severe first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaseList' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                required: [type, message]
+                properties:
+                  type: { type: string }
+                  message: { type: string }
+                  param: { type: string }
+  schemas:
+    Operator: { enum: [mtn_momo, orange_money, wave, mpesa, airtel_money, moov_money] }
+    TransactionStatus: { enum: [pending, unconfirmed, succeeded, failed, expired] }
+    TransactionKind: { enum: [payment, payout, refund] }
+    Severity: { enum: [critical, high, medium, low] }
+    CaseStatus: { enum: [open, in_review, resolved, dismissed] }
+    CaseType:
+      enum:
+        - missing_in_passerelle
+        - missing_in_statement
+        - amount_mismatch
+        - currency_mismatch
+        - date_mismatch
+        - status_mismatch
+        - refund_not_processed
+        - refund_not_recorded
+        - refund_missing_from_statement
+        - notification_conflict
+        - unmatched_notification
+        - duplicate_statement_entry
+        - ambiguous_match
+    RunStatus: { enum: [running, completed, failed] }
+    RunTrigger: { enum: [manual, scheduled, retry] }
+    Summary:
+      type: object
+      properties:
+        statement_count: { type: integer }
+        entry_count: { type: integer }
+        internal_transaction_count: { type: integer }
+        notification_count: { type: integer }
+        match_count: { type: integer }
+        discrepancy_count: { type: integer }
+        auto_resolved_count: { type: integer }
+        pending_case_count: { type: integer }
+        requires_action_count: { type: integer }
+        by_severity: { type: object, additionalProperties: { type: integer } }
+        by_type: { type: object, additionalProperties: { type: integer } }
+        statement_by_currency: { type: object, additionalProperties: { type: integer } }
+        internal_by_currency: { type: object, additionalProperties: { type: integer } }
+        matched_by_currency: { type: object, additionalProperties: { type: integer } }
+    StatementFormat:
+      type: object
+      properties:
+        id: { type: string }
+        label: { type: string }
+        description: { type: string }
+        content_type: { type: string }
+        operators:
+          type: array
+          items: { $ref: '#/components/schemas/Operator' }
+        example: { type: string }
+    Statement:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: reconciliation_statement }
+        account_id: { type: string }
+        operator: { $ref: '#/components/schemas/Operator' }
+        format: { type: string }
+        file_name: { type: [string, 'null'] }
+        period_start: { type: string, format: date-time }
+        period_end: { type: string, format: date-time }
+        imported_at: { type: string, format: date-time }
+        imported_by: { type: string }
+        sha256: { type: string }
+        entry_count: { type: integer }
+        metadata: { type: object, additionalProperties: { type: string } }
+    StatementDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Statement' }
+        - type: object
+          properties:
+            entries: { type: array, items: { $ref: '#/components/schemas/StatementEntry' } }
+    StatementEntry:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: reconciliation_entry }
+        statement_id: { type: string }
+        account_id: { type: string }
+        operator: { $ref: '#/components/schemas/Operator' }
+        kind: { $ref: '#/components/schemas/TransactionKind' }
+        status: { $ref: '#/components/schemas/TransactionStatus' }
+        amount: { type: integer, description: 'Minor unit' }
+        currency: { type: string }
+        occurred_at: { type: string, format: date-time }
+        operator_reference: { type: [string, 'null'] }
+        reference: { type: [string, 'null'] }
+        payment_reference: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        fee: { type: [integer, 'null'] }
+        line: { type: integer }
+        raw: { type: object, additionalProperties: true }
+    StatementImport:
+      type: object
+      required: [operator, period_start, period_end]
+      properties:
+        operator: { $ref: '#/components/schemas/Operator' }
+        format: { type: string, description: 'Format adapter id; omitted = generic_csv/generic_json by content' }
+        file_name: { type: [string, 'null'] }
+        period_start: { type: string, format: date-time }
+        period_end: { type: string, format: date-time }
+        content: { type: string, description: 'Raw statement (CSV or JSON)' }
+        entries:
+          type: array
+          items: { $ref: '#/components/schemas/StatementEntry' }
+          description: 'Already normalized entries (amount in minor unit); mutually exclusive with content'
+        timezone: { type: string, description: 'IANA zone for dates without offset; default UTC' }
+        default_currency: { type: string }
+        amount_unit: { enum: [major, minor] }
+        metadata: { type: object, additionalProperties: { type: string } }
+        imported_by: { type: string }
+    StatementImportResult:
+      type: object
+      properties:
+        statement: { $ref: '#/components/schemas/Statement' }
+        replayed: { type: boolean }
+    NotificationInput:
+      type: object
+      required: [operator, status, amount, currency]
+      properties:
+        operator: { $ref: '#/components/schemas/Operator' }
+        kind: { $ref: '#/components/schemas/TransactionKind' }
+        status: { $ref: '#/components/schemas/TransactionStatus' }
+        amount: { type: integer, description: 'Minor unit' }
+        currency: { type: string }
+        external_reference: { type: [string, 'null'] }
+        reference: { type: [string, 'null'] }
+        payment_reference: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        occurred_at: { type: string, format: date-time }
+        received_at: { type: string, format: date-time }
+        source: { type: string }
+        event_id: { type: [string, 'null'] }
+        raw: { type: object, additionalProperties: true }
+    Notification:
+      allOf:
+        - { $ref: '#/components/schemas/NotificationInput' }
+        - type: object
+          properties:
+            id: { type: string }
+            object: { const: reconciliation_notification }
+            account_id: { type: string }
+            dedupe_key: { type: string }
+    NotificationResult:
+      type: object
+      properties:
+        notification: { $ref: '#/components/schemas/Notification' }
+        replayed: { type: boolean }
+    Match:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: reconciliation_match }
+        run_id: { type: string }
+        account_id: { type: string }
+        operator: { $ref: '#/components/schemas/Operator' }
+        transaction_id: { type: string }
+        entry_id: { type: string }
+        tier: { enum: [exact, normalized, reference, fuzzy, contextual] }
+        score: { type: number, minimum: 0, maximum: 1 }
+        proof: { type: boolean, description: 'True only for an explicit identifier from the official statement (operator reference, exact merchant reference, Passerelle id). Contextual, fuzzy and cross-reference matches are never a proof and never trigger an automatic status change.' }
+        evidence: { type: array, items: { type: string } }
+        notification_ids: { type: array, items: { type: string } }
+        date_delta_ms: { type: integer }
+        amount_delta: { type: integer }
+        amount: { type: integer }
+        currency: { type: string }
+        matched_at: { type: string, format: date-time }
+    Resolution:
+      type: object
+      properties:
+        mode: { enum: [automatic, manual, dismissed] }
+        action: { type: string }
+        actor: { type: string }
+        note: { type: string }
+        at: { type: string, format: date-time }
+        transaction_status: { oneOf: [{ $ref: '#/components/schemas/TransactionStatus' }, { type: 'null' }] }
+    Case:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: reconciliation_case }
+        account_id: { type: string }
+        operator: { $ref: '#/components/schemas/Operator' }
+        type: { $ref: '#/components/schemas/CaseType' }
+        severity: { $ref: '#/components/schemas/Severity' }
+        status: { $ref: '#/components/schemas/CaseStatus' }
+        summary: { type: string }
+        transaction_id: { type: [string, 'null'] }
+        entry_id: { type: [string, 'null'] }
+        notification_ids: { type: array, items: { type: string } }
+        run_id: { type: string }
+        last_run_id: { type: string }
+        first_seen_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        occurrences: { type: integer }
+        dedupe_key: { type: string }
+        details: { type: object, additionalProperties: true }
+        expected_amount: { type: [integer, 'null'] }
+        observed_amount: { type: [integer, 'null'] }
+        currency: { type: [string, 'null'] }
+        expected_status: { oneOf: [{ $ref: '#/components/schemas/TransactionStatus' }, { type: 'null' }] }
+        observed_status: { oneOf: [{ $ref: '#/components/schemas/TransactionStatus' }, { type: 'null' }] }
+        resolution: { oneOf: [{ $ref: '#/components/schemas/Resolution' }, { type: 'null' }] }
+        revision: { type: integer }
+        updated_at: { type: string, format: date-time }
+    CaseList:
+      type: object
+      properties:
+        object: { const: list }
+        data: { type: array, items: { $ref: '#/components/schemas/Case' } }
+    CaseAction:
+      type: object
+      properties:
+        actor: { type: string, description: 'Who acts; recorded in the audit trail. Default api.' }
+        note: { type: string }
+    ResolveCase:
+      allOf:
+        - { $ref: '#/components/schemas/CaseAction' }
+        - type: object
+          properties:
+            apply: { enum: [none, operator_status], description: 'Apply the statement observed status to the linked transaction' }
+    DismissCase:
+      type: object
+      required: [note]
+      properties:
+        actor: { type: string }
+        note: { type: string, description: 'Why the difference is accepted. Required.' }
+    AuditEvent:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: reconciliation_audit }
+        account_id: { type: string }
+        operator: { oneOf: [{ $ref: '#/components/schemas/Operator' }, { type: 'null' }] }
+        at: { type: string, format: date-time }
+        actor: { type: string }
+        action: { type: string }
+        summary: { type: string }
+        case_id: { type: [string, 'null'] }
+        run_id: { type: [string, 'null'] }
+        transaction_id: { type: [string, 'null'] }
+        statement_id: { type: [string, 'null'] }
+        report_id: { type: [string, 'null'] }
+        details: { type: object, additionalProperties: true }
+    AuditList:
+      type: object
+      properties:
+        object: { const: list }
+        data: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
+    MatchList:
+      type: object
+      properties:
+        object: { const: list }
+        data: { type: array, items: { $ref: '#/components/schemas/Match' } }
+    ReconciliationRun:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: reconciliation_run }
+        account_id: { type: string }
+        operator: { $ref: '#/components/schemas/Operator' }
+        period_start: { type: string, format: date-time }
+        period_end: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/RunStatus' }
+        trigger: { $ref: '#/components/schemas/RunTrigger' }
+        dedupe_key: { type: [string, 'null'] }
+        attempts: { type: integer }
+        max_attempts: { type: integer }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: [string, 'null'] }
+        lease_expires_at: { type: [string, 'null'] }
+        next_attempt_at: { type: [string, 'null'] }
+        statement_ids: { type: array, items: { type: string } }
+        case_ids: { type: array, items: { type: string } }
+        report_id: { type: [string, 'null'] }
+        report_hash: { type: [string, 'null'] }
+        error: { type: [string, 'null'] }
+        stats: { $ref: '#/components/schemas/Summary' }
+        updated_at: { type: string, format: date-time }
+    RunRequest:
+      type: object
+      required: [operator, period_start, period_end]
+      properties:
+        operator: { $ref: '#/components/schemas/Operator' }
+        period_start: { type: string, format: date-time }
+        period_end: { type: string, format: date-time }
+        statement_ids: { type: array, items: { type: string } }
+        trigger: { $ref: '#/components/schemas/RunTrigger' }
+        dedupe_key: { type: [string, 'null'] }
+        max_attempts: { type: integer, minimum: 1, maximum: 20 }
+        lease_ms: { type: integer }
+        actor: { type: string }
+        auto_resolve: { type: boolean, description: 'Override the engine auto-resolution policy for this run' }
+    RunResult:
+      type: object
+      properties:
+        claimed: { type: boolean }
+        run: { $ref: '#/components/schemas/ReconciliationRun' }
+        report: { oneOf: [{ $ref: '#/components/schemas/Report' }, { type: 'null' }] }
+    ReportSummary:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: reconciliation_report }
+        account_id: { type: string }
+        operator: { $ref: '#/components/schemas/Operator' }
+        run_id: { type: string }
+        period_start: { type: string, format: date-time }
+        period_end: { type: string, format: date-time }
+        generated_at: { type: string, format: date-time }
+        summary: { $ref: '#/components/schemas/Summary' }
+        statements:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              format: { type: string }
+              file_name: { type: [string, 'null'] }
+              period_start: { type: string, format: date-time }
+              period_end: { type: string, format: date-time }
+              sha256: { type: string }
+              entry_count: { type: integer }
+        integrity:
+          type: object
+          properties:
+            algorithm: { const: sha256 }
+            canonicalization: { const: sorted-json-v1 }
+            digest: { type: string }
+    ReportSummaryList:
+      type: object
+      properties:
+        object: { const: list }
+        data: { type: array, items: { $ref: '#/components/schemas/ReportSummary' } }
+    Report:
+      allOf:
+        - { $ref: '#/components/schemas/ReportSummary' }
+        - type: object
+          properties:
+            matches: { type: array, items: { $ref: '#/components/schemas/Match' } }
+            discrepancies: { type: array, items: { $ref: '#/components/schemas/Case' } }
+            audit_trail: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
+    Verification:
+      type: object
+      properties:
+        report_id: { type: string }
+        valid: { type: boolean }
+        expected: { type: string }
+        actual: { type: string }
+        algorithm: { type: string }
+        canonicalization: { type: string }

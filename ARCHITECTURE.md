@@ -8,6 +8,9 @@ flowchart TB
     CLI --> CON["connectors<br/>MTN, Orange, Wave, M-Pesa"]
     CLI --> SIM["simulator<br/>offline operators"]
     CLI --> DASH["dashboard<br/>dev pages"]
+    CLI --> RECON["reconciliation<br/>matcher, statement formats, reports, scheduler"]
+    RECON --> CORE
+    SRV -. "types only" .-> RECON
     SRV --> CORE["core<br/>domain, ports, engine"]
     CON --> CORE
     SIM --> CORE
@@ -42,6 +45,12 @@ Rules the engine guarantees, whatever the adapters:
 - **Exact money.** Amounts are integers in the ISO 4217 minor unit; conversions use `toMajorString` and `toWholeMajor`, never floating point.
 
 Test-only behaviour stays out of the engine. The webhook scenarios (duplicate, late) live in a `ScenarioWebhookPublisher` in the simulator package that wraps the real publisher; the simulator's HTTP controls are `HttpRoute`s that the server mounts without knowing what they are.
+
+## Reconciliation
+
+**Status: proposal under evaluation — not yet accepted by the project.**
+
+The reconciliation policy lives in its own package, `@nativia/passerelle-reconciliation` (proposed in [ADR 0018](docs/adr/0018-reconciliation-package.md)): `ReconciliationEngine`, `ReconciliationScheduler`, the pure matcher, statement format adapters, report sealing and canonical JSON. It depends on `core`, never the reverse. The **contracts** stay in `core`: reconciliation domain records and helpers (`core/src/domain/reconciliation.ts`) and the `ReconciliationStore` port, a `Store` with reconciliation tables/methods implemented by `MemoryStore`, `SqliteStore` and `PostgresStore`. Keeping the contracts there breaks a dependency cycle: the store adapters must implement them and guarantee the atomic `commitCase` (case revision check, transaction compare-and-set, transition, refund cache adjustment and audit event in one commit). `claimRun` is the cross-process lock of a periodic run; the scheduler only loops around it. Reports carry a SHA-256 digest of their canonical JSON. The server mounts the HTTP surface under `/v1/reconciliation` (type-only dependency on the reconciliation package) and the UI is `/reconciliation`; the CLI wires the engine and scheduler. A deployment that does not reconcile can omit the package. Details: [docs/reconciliation.md](docs/reconciliation.md), [ADR 0017](docs/adr/0017-reconciliation.md).
 
 ## Security boundaries
 

@@ -1,6 +1,8 @@
 import type { Engine, HttpRoute, Transaction } from '@nativia/passerelle-core';
+import type { ReconciliationEngine } from '@nativia/passerelle-reconciliation';
 import { ApiError, DEFAULT_ACCOUNT } from '@nativia/passerelle-core';
 import type { CreateRefundInput, CreateTransactionInput, TransactionKind } from '@nativia/passerelle-core';
+import { handleReconciliationApi } from './reconciliation-api.js';
 
 /**
  * The HTTP API without any transport: a request in, a response out. The Node server wraps it,
@@ -14,6 +16,8 @@ export interface ApiOptions {
   account?: string;
   /** Extra endpoints contributed by other packages, e.g. the simulator controls in dev. */
   routes?: HttpRoute[];
+  /** The reconciliation engine, when this deployment supports reconciliation. */
+  reconciliation?: ReconciliationEngine;
 }
 
 export interface ApiRequest {
@@ -32,7 +36,8 @@ export interface ApiResponse {
   body: unknown;
 }
 
-export const MAX_BODY = 100 * 1024;
+/** Raw statements can be a few thousand lines; other endpoints are far below this. */
+export const MAX_BODY = 4 * 1024 * 1024;
 
 /** Answers an API request. Never throws: errors become their JSON response. */
 export async function handleApiRequest(o: ApiOptions, req: ApiRequest): Promise<ApiResponse> {
@@ -73,6 +78,17 @@ async function route(o: ApiOptions, req: ApiRequest, out: Record<string, string>
   }
 
   authenticate(req, o.apiKey);
+
+  if (parts[0] === 'reconciliation') {
+    const segments = parts.slice(1);
+    // Reconciliation routes go up to /<head>/<id>/<action>. Extra, empty or trailing
+    // segments must not fall into a shorter route (same rule as the rest of the API).
+    if (segments.length > 3 || segments.includes('')) {
+      throw new ApiError(404, 'not_found', `No route for ${method} ${path}`);
+    }
+    if (!o.reconciliation) throw new ApiError(404, 'not_found', 'Reconciliation is not configured on this server');
+    return handleReconciliationApi(o.reconciliation, account, method, segments, url, json);
+  }
 
   if (resource === 'operators' && method === 'GET' && !id) {
     return {

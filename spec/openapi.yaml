@@ -7,6 +7,8 @@ info:
     Amounts are integers in the currency's ISO 4217 minor unit (XAF: none, so 500 is
     500 FCFA; KES: 2, so 50000 is 500.00 KES). Webhooks are signed with
     `Passerelle-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`.
+    Payment reconciliation routes are in `spec/reconciliation.openapi.yaml`; the guide is in
+    `docs/reconciliation.md`.
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0

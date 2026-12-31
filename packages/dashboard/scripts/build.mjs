@@ -10,7 +10,12 @@ mkdirSync(out, { recursive: true });
 
 // Two entries: the developer dashboard, and the customer page that must stay light and keyless.
 const result = await build({
-  entryPoints: { app: join(root, 'app/main.ts'), checkout: join(root, 'app/checkout.ts'), 'app-styles': join(root, 'app/styles.css') },
+  entryPoints: {
+    app: join(root, 'app/main.ts'),
+    checkout: join(root, 'app/checkout.ts'),
+    reconciliation: join(root, 'app/reconciliation.ts'),
+    'app-styles': join(root, 'app/styles.css'),
+  },
   outdir: out,
   bundle: true,
   minify: true,
@@ -28,4 +33,5 @@ const fonts = Object.keys(result.metafile.outputs).filter((f) => f.endsWith('.wo
 writeFileSync(join(out, 'fonts.json'), JSON.stringify(fonts));
 copyFileSync(join(root, 'app/index.html'), join(out, 'index.html'));
 copyFileSync(join(root, 'app/checkout.html'), join(out, 'checkout.html'));
+copyFileSync(join(root, 'app/reconciliation.html'), join(out, 'reconciliation.html'));
 console.log(`dashboard: built app-dist/ (${fonts.length} font files)`);
